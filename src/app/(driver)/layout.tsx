@@ -1,10 +1,14 @@
-import type { ReactNode } from "react";
+import { ProtectedRoute } from "@/modules/auth/components/ProtectRoute";
 import { DriverLayout } from "@/modules/driver/layouts/DriverLayout";
 
 export default function DriverGroupLayout({
     children,
 }: {
-    children: ReactNode;
+    children: React.ReactNode;
 }) {
-    return <DriverLayout>{children}</DriverLayout>;
+    return (
+        <ProtectedRoute allowedRoles={['driver', 'admin', 'superadmin']}>
+            <DriverLayout>{children}</DriverLayout>
+        </ProtectedRoute>
+    );
 }

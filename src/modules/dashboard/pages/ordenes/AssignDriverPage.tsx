@@ -42,7 +42,7 @@ export default function AssignDriverPage() {
     const {
         orderDetail,
         isLoadingOrderDetail,
-        assignOrder,
+        assignOrderAsync,
         isAssigning,
     } = useOrderQueryStore({ orderrId: Number(orderId) });
 
@@ -81,7 +81,7 @@ export default function AssignDriverPage() {
         }
 
         try {
-            await assignOrder({
+            await assignOrderAsync({
                 orderrId: Number(orderId),
                 driverId: selectedDriverId,
                 vehicleId: selectedVehicleId,
@@ -89,11 +89,13 @@ export default function AssignDriverPage() {
 
             toast.success("Orden asignada exitosamente");
             router.push(ROUTES.dashboard.orders);
-        } catch (error) {
-            console.error("Error asignando orden:", error);
-            toast.error("Error al asignar la orden. Por favor intenta de nuevo.");
+        } catch (error: unknown) {
+            const msg =
+                (error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+                "Error al asignar la orden. Verifica disponibilidad del conductor y vehículo.";
+            toast.error(msg);
         }
-    }, [selectedDriverId, selectedVehicleId, assignOrder, orderId, router]);
+    }, [selectedDriverId, selectedVehicleId, assignOrderAsync, orderId, router]);
 
     return (
         <div className="space-y-8">

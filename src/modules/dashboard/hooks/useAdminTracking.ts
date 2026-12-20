@@ -1,145 +1,186 @@
-import { useState, useCallback, useEffect } from "react";
-import { useWebSocket } from "@/modules/shared/hooks/useWebSocket";
-import { useIncidentsQuery } from "@/modules/dashboard/incidents/hooks/useIncidentsQuery";
-import { api } from "@/lib/apiClient";
+"use client";
 
-interface TrackUpdate {
-    order_id: number;
-    latitude: number;
-    longitude: number;
-    timestamp: string;
-    track_id: number;
-}
+import { useState, useEffect, useCallback } from 'react';
+import { api } from '@/lib/apiClient';
+import { useAuthStore } from '@/modules/auth/login/store/authStore';
+import { useWebSocket, type WebSocketMessage } from '@/modules/shared/hooks/useWebSocket';
 
-interface DriverLocation {
+export interface ActiveDriver {
     orderId: number;
-    driverId?: number;
-    driverName?: string;
+    driverId: number;
+    driverName: string;
+    vehiclePlate?: string;
+    typeService?: string;
     location: {
         lat: number;
         lng: number;
     };
     timestamp: string;
-    status?: string;
+    status: string;
+    speedKmh?: number;
+    totalPackages?: number;
+    deliveredPackages?: number;
 }
 
-export function useAdminTracking(selectedOrderId?: number) {
-    const [driversLocations, setDriversLocations] = useState<Map<number, DriverLocation>>(new Map());
-    const [activeOrders, setActiveOrders] = useState<number[]>([]);
+export interface TrackHistoryPoint {
+    latitude: number;
+    longitude: number;
+    timestamp: string;
+}
 
-    // Fetch incidents for selected order
-    const { incidents } = useIncidentsQuery({
-        listParams: selectedOrderId ? { order_id: selectedOrderId } : undefined,
-    });
+export interface OrderETAData {
+    order_id: number;
+    distance_covered_km: number;
+    remaining_km: number;
+    avg_speed_kmh: number;
+    eta_minutes: number;
+    estimated_arrival: string;
+}
 
-    // Get last 3 incidents for selected order
-    const recentIncidents = selectedOrderId
-        ? incidents.slice(0, 3)
-        : [];
+export function useAdminTracking() {
+    const token = useAuthStore((s) => s.token);
+    const [activeDrivers, setActiveDrivers] = useState<Map<number, ActiveDriver>>(new Map());
+    const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+    const [routeHistory, setRouteHistory] = useState<TrackHistoryPoint[]>([]);
+    const [selectedETA, setSelectedETA] = useState<OrderETAData | null>(null);
+    const [resolvedAddress, setResolvedAddress] = useState<string>('');
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
 
-    // WebSocket callbacks
-    const handleWebSocketOpen = useCallback((ws: WebSocket) => {
-        console.log('🔌 Admin WebSocket conectado');
-        // Suscribirse como admin para recibir TODAS las actualizaciones
-        ws.send(JSON.stringify({
-            type: 'subscribe',
-            role: 'admin'
-        }));
-        console.log('📡 Admin suscrito a todas las actualizaciones');
-    }, []);
+    const fetchActiveOrders = useCallback(async () => {
+        try {
+            setIsLoading(true);
+            setError(null);
+            const res = await api.get('/admin/tracking/active-orders');
+            const orders = res.data?.data || [];
 
-    const handleWebSocketMessage = useCallback((message: { type: string; payload: unknown }) => {
-        console.log('📨 Admin recibió mensaje:', message);
-
-        if (message.type === 'track_update') {
-            const payload = message.payload as TrackUpdate;
-            console.log('🚚 Actualización de ubicación:', payload);
-
-            // Actualizar ubicación del conductor para esta orden
-            setDriversLocations(prev => {
-                const newMap = new Map(prev);
-                newMap.set(payload.order_id, {
-                    orderId: payload.order_id,
+            const nextMap = new Map<number, ActiveDriver>();
+            for (const o of orders) {
+                if (!o.last_location) continue;
+                nextMap.set(o.order_id, {
+                    orderId: o.order_id,
+                    driverId: o.driver_id || 0,
+                    driverName: o.driver_name || `Conductor #${o.driver_id || 0}`,
+                    vehiclePlate: o.vehicle_plate,
+                    typeService: o.type_service,
                     location: {
-                        lat: payload.latitude,
-                        lng: payload.longitude
+                        lat: o.last_location.latitude,
+                        lng: o.last_location.longitude,
                     },
-                    timestamp: payload.timestamp
+                    timestamp: o.last_location.timestamp,
+                    status: o.status,
+                    speedKmh: o.speed_kmh,
+                    totalPackages: o.total_packages,
+                    deliveredPackages: o.delivered_packages,
                 });
-                return newMap;
-            });
-
-            // Agregar a órdenes activas si no existe
-            setActiveOrders(prev => {
-                if (!prev.includes(payload.order_id)) {
-                    return [...prev, payload.order_id];
-                }
-                return prev;
-            });
+            }
+            setActiveDrivers(nextMap);
+        } catch {
+            setError('No se pudieron cargar las órdenes activas');
+        } finally {
+            setIsLoading(false);
         }
     }, []);
 
-    // Conectar WebSocket
-    const { isConnected } = useWebSocket({
-        onOpen: handleWebSocketOpen,
+    useEffect(() => {
+        fetchActiveOrders();
+    }, [fetchActiveOrders]);
+
+    // Fetch polyline route history + dynamic ETA + reverse geocoded address when an order is selected
+    useEffect(() => {
+        if (!selectedOrderId) {
+            setRouteHistory([]);
+            setSelectedETA(null);
+            setResolvedAddress('');
+            return;
+        }
+        let cancelled = false;
+        (async () => {
+            try {
+                const [tracksRes, etaRes] = await Promise.all([
+                    api.get(`/tracks/order/${selectedOrderId}`),
+                    api.get(`/routing/order/${selectedOrderId}/eta`).catch(() => null),
+                ]);
+                if (cancelled) return;
+                const pts: TrackHistoryPoint[] = tracksRes.data?.data?.tracks || [];
+                setRouteHistory(pts);
+                if (etaRes?.data?.data) {
+                    setSelectedETA(etaRes.data.data);
+                }
+                const latest = pts[0];
+                if (latest) {
+                    const geoRes = await api
+                        .get(`/routing/reverse?lat=${latest.latitude}&lng=${latest.longitude}`)
+                        .catch(() => null);
+                    if (!cancelled && geoRes?.data?.data?.display_name) {
+                        setResolvedAddress(geoRes.data.data.display_name);
+                    }
+                }
+            } catch {
+                // ignore
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedOrderId]);
+
+    const handleWebSocketMessage = useCallback((message: WebSocketMessage) => {
+        if (message.type !== 'track_update' || !message.payload) return;
+        const p = message.payload as {
+            order_id: number;
+            driver_id?: number;
+            driver_name?: string;
+            order_status?: string;
+            latitude: number;
+            longitude: number;
+            speed_kmh?: number;
+            timestamp: string;
+        };
+        if (!p.order_id) return;
+
+        setActiveDrivers((prev) => {
+            const next = new Map(prev);
+            const existing = prev.get(p.order_id);
+            next.set(p.order_id, {
+                orderId: p.order_id,
+                driverId: p.driver_id ?? existing?.driverId ?? 0,
+                driverName: p.driver_name || existing?.driverName || `Orden #${p.order_id}`,
+                vehiclePlate: existing?.vehiclePlate,
+                typeService: existing?.typeService,
+                status: p.order_status || existing?.status || 'en camino',
+                speedKmh: p.speed_kmh ?? existing?.speedKmh,
+                totalPackages: existing?.totalPackages,
+                deliveredPackages: existing?.deliveredPackages,
+                location: { lat: p.latitude, lng: p.longitude },
+                timestamp: p.timestamp,
+            });
+            return next;
+        });
+
+        setRouteHistory((prev) => {
+            if (selectedOrderId !== p.order_id) return prev;
+            return [{ latitude: p.latitude, longitude: p.longitude, timestamp: p.timestamp }, ...prev];
+        });
+    }, [selectedOrderId]);
+
+    const { isConnected, reconnect } = useWebSocket({
+        token,
+        enabled: Boolean(token),
         onMessage: handleWebSocketMessage,
-        reconnect: true,
-        maxReconnectAttempts: 5
     });
 
-    // Cargar órdenes activas iniciales desde la API
-    useEffect(() => {
-        const fetchActiveOrders = async () => {
-            try {
-                // Llamar al endpoint de admin que devuelve todas las órdenes activas
-                const response = await api.get('/admin/tracking/active-orders');
-
-                const { data } = response.data;
-
-                // Inicializar mapa de ubicaciones
-                const locationsMap = new Map<number, DriverLocation>();
-                const orderIds: number[] = [];
-
-                data.forEach((order: {
-                    order_id: number;
-                    driver_id?: number;
-                    driver_name?: string;
-                    latitude?: number;
-                    longitude?: number;
-                    timestamp?: string;
-                    status: string;
-                }) => {
-                    // Solo agregar si tiene ubicación
-                    if (order.latitude && order.longitude) {
-                        locationsMap.set(order.order_id, {
-                            orderId: order.order_id,
-                            driverId: order.driver_id,
-                            driverName: order.driver_name,
-                            location: {
-                                lat: order.latitude,
-                                lng: order.longitude
-                            },
-                            timestamp: order.timestamp || new Date().toISOString(),
-                            status: order.status
-                        });
-                        orderIds.push(order.order_id);
-                    }
-                });
-
-                setDriversLocations(locationsMap);
-                setActiveOrders(orderIds);
-            } catch (error) {
-                console.error('Error cargando órdenes activas:', error);
-            }
-        };
-
-        fetchActiveOrders();
-    }, []);
-
     return {
-        driversLocations: Array.from(driversLocations.values()),
-        activeOrders,
+        activeDrivers: Array.from(activeDrivers.values()),
+        selectedOrderId,
+        setSelectedOrderId,
+        routeHistory,
+        selectedETA,
+        resolvedAddress,
         isConnected,
-        recentIncidents
+        isLoading,
+        error,
+        refetch: fetchActiveOrders,
+        reconnect,
     };
 }

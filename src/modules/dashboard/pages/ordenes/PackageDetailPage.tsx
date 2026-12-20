@@ -1,6 +1,9 @@
 "use client";
 
 import { useParams } from "next/navigation";
+import { useState } from "react";
+import { toast } from "sonner";
+import { api, resolveMediaUrl } from "@/lib/apiClient";
 import { PageHeader } from "../../components/PageHeader";
 import { BackButton } from "../../components/BackButton";
 import { usePackageQueryStore } from "../../orders/hooks/usePakcageQueryStore";
@@ -21,12 +24,8 @@ const formatStatus = (status: string): string => {
     return statusMap[status.toLowerCase()] || status;
 };
 
-// Helper function to format Base64 images
-const formatBase64Image = (base64String: string): string => {
-    if (base64String.startsWith('data:image/')) {
-        return base64String;
-    }
-    return `data:image/png;base64,${base64String}`;
+const formatMediaSrc = (raw?: string | null): string => {
+    return resolveMediaUrl(raw) || "";
 };
 
 const STATUS_STYLES: Record<string, string> = {
@@ -45,6 +44,21 @@ export default function PackageDetailPage() {
     const { packagaDetail: packageData, isloadingDetail, isErrorDetail } = usePackageQueryStore({
         packageId
     });
+    const [paidOverride, setPaidOverride] = useState<boolean | null>(null);
+    const [togglingPayment, setTogglingPayment] = useState(false);
+
+    const handleTogglePayment = async (currentPaid: boolean) => {
+        setTogglingPayment(true);
+        try {
+            await api.patch(`/packages/${packageId}/payment`, { is_paid: !currentPaid });
+            setPaidOverride(!currentPaid);
+            toast.success(!currentPaid ? "Flete marcado como pagado" : "Flete marcado como por cobrar");
+        } catch {
+            toast.error("No se pudo actualizar el estado de pago");
+        } finally {
+            setTogglingPayment(false);
+        }
+    };
 
     if (isloadingDetail) {
         return (
@@ -145,19 +159,50 @@ export default function PackageDetailPage() {
                         <div>
                             <label className="block text-sm font-medium text-slate-700 mb-2">Dimensiones</label>
                             <p className="text-sm text-slate-900">
-                                {packageData.Dimension} cm
+                                {packageData.Dimension || "No especificadas"}
                             </p>
                         </div>
 
                         <div>
-                            <label className="block text-sm font-medium text-slate-700 mb-2">Valor Declarado</label>
+                            <label className="block text-sm font-medium text-slate-700 mb-2">Costo de Envío (Flete)</label>
+                            <div className="flex items-center gap-3">
+                                <p className="text-sm font-semibold text-slate-900">
+                                    COP ${packageData.ComercialInformation.cost_sending.toLocaleString('es-CO')}
+                                </p>
+                                {(() => {
+                                    const isPaid = paidOverride ?? packageData.ComercialInformation.is_paid;
+                                    return (
+                                        <button
+                                            type="button"
+                                            disabled={togglingPayment}
+                                            onClick={() => handleTogglePayment(isPaid)}
+                                            className={`px-2.5 py-0.5 rounded-full text-xs font-semibold cursor-pointer ${isPaid ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}
+                                        >
+                                            {isPaid ? "Pagado" : "Por Cobrar"} (cambiar)
+                                        </button>
+                                    );
+                                })()}
+                            </div>
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-medium text-slate-700 mb-2">Valor Declarado y Fragilidad</label>
                             <p className="text-sm text-slate-900">
-                                ${packageData.ComercialInformation.cost_sending.toLocaleString('es-CO')}
-                            </p>
-                            <p className="text-xs text-slate-500 mt-1">
-                                Pago: {packageData.ComercialInformation.is_paid ? 'Pagado' : 'Por Cobrar'}
+                                COP ${(packageData.DeclaredValue ?? 0).toLocaleString('es-CO')} ·{" "}
+                                <span className={packageData.IsFragile ? "text-amber-700 font-semibold" : "text-slate-600"}>
+                                    {packageData.IsFragile ? "Carga Frágil (≤ 30 kg)" : "Carga Estándar"}
+                                </span>
                             </p>
                         </div>
+
+                        {packageData.AddressPackage.delivery_instructions && (
+                            <div>
+                                <label className="block text-sm font-medium text-slate-700 mb-2">Instrucciones de Entrega</label>
+                                <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                                    {packageData.AddressPackage.delivery_instructions}
+                                </p>
+                            </div>
+                        )}
 
                         <div>
                             <label className="block text-sm font-medium text-slate-700 mb-2">Contenido</label>
@@ -194,7 +239,7 @@ export default function PackageDetailPage() {
                                     </p>
                                     <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 overflow-hidden">
                                         <img
-                                            src={formatBase64Image(packageData.DeliveryInformation.PhotoDelivery)}
+                                            src={formatMediaSrc(packageData.DeliveryInformation.PhotoDelivery)}
                                             alt="Foto de entrega del paquete"
                                             className="w-full max-w-2xl h-auto rounded-lg shadow-sm object-contain"
                                             style={{ maxHeight: '500px' }}
@@ -217,7 +262,7 @@ export default function PackageDetailPage() {
                                         <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 overflow-hidden">
                                             <div className="bg-white rounded border border-slate-300 p-2 inline-block max-w-full">
                                                 <img
-                                                    src={formatBase64Image(packageData.DeliveryInformation.SignatureReceived)}
+                                                    src={formatMediaSrc(packageData.DeliveryInformation.SignatureReceived)}
                                                     alt="Firma digital del receptor"
                                                     className="w-full max-w-md h-auto object-contain"
                                                     style={{ maxHeight: '200px' }}
@@ -287,7 +332,7 @@ export default function PackageDetailPage() {
                                         </p>
                                         <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 overflow-hidden">
                                             <img
-                                                src={formatBase64Image(packageData.DeliveryInformation.PhotoDelivery)}
+                                                src={formatMediaSrc(packageData.DeliveryInformation.PhotoDelivery)}
                                                 alt="Foto del incidente"
                                                 className="w-full max-w-2xl h-auto rounded-lg shadow-sm object-contain"
                                                 style={{ maxHeight: '500px' }}

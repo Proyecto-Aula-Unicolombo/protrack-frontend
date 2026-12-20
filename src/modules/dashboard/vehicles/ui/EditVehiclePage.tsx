@@ -19,13 +19,14 @@ export function EditVehiclePage({ vehicleId }: EditVehiclePageProps) {
                     <BackButton />
                     <PageHeader
                         eyebrow="Vehículos"
-                        title="Vehículo no encontrado"
-                        description="El vehículo que intentas editar no existe"
+                        title="Cargando..."
+                        description="Obteniendo información del vehículo"
                     />
                 </div>
             </div>
         );
     }
+
     if (isDetailError || !vehicleDetail) {
         return (
             <div className="space-y-8">
@@ -33,8 +34,8 @@ export function EditVehiclePage({ vehicleId }: EditVehiclePageProps) {
                     <BackButton />
                     <PageHeader
                         eyebrow="Vehículos"
-                        title="Cargando..."
-                        description="Obteniendo información del vehículo"
+                        title="Vehículo no encontrado"
+                        description="El vehículo que intentas editar no existe"
                     />
                 </div>
             </div>

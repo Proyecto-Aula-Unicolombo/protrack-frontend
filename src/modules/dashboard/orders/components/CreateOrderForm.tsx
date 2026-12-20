@@ -41,7 +41,7 @@ export function CreateOrderForm() {
 
     // Form state
     const [selectedPackages, setSelectedPackages] = useState<SelectedPackage[]>([]);
-    const [serviceType, setServiceType] = useState<"standard delivery" | "express delivery">("standard delivery");
+    const [serviceType, setServiceType] = useState<"Estándar" | "Express" | "Premium">("Estándar");
     const [notes, setNotes] = useState("");
     const [driverId, setDriverId] = useState<number | null>(null);
     const [vehicleId, setVehicleId] = useState<number | null>(null);
@@ -266,11 +266,12 @@ export function CreateOrderForm() {
                         </label>
                         <select
                             value={serviceType}
-                            onChange={(e) => setServiceType(e.target.value as "standard delivery" | "express delivery")}
+                            onChange={(e) => setServiceType(e.target.value as "Estándar" | "Express" | "Premium")}
                             className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                         >
-                            <option value="standard delivery">Standard Delivery</option>
-                            <option value="express delivery">Express Delivery</option>
+                            <option value="Estándar">Estándar (2–3 días hábiles)</option>
+                            <option value="Express">Express (Mismo día)</option>
+                            <option value="Premium">Premium (Prioritario dedicado)</option>
                         </select>
                     </div>
 

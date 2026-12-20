@@ -1,7 +1,10 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
+import { useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
+import { api } from "@/lib/apiClient";
 import { ROUTES } from "@/modules/shared/constants/routes";
 import { PageHeader } from "../../components/PageHeader";
 import { BackButton } from "../../components/BackButton";
@@ -77,12 +80,44 @@ export default function OrderDetailPage() {
     const router = useRouter();
     const orderId = parseInt(params.id as string);
 
-    const { orderDetail: order, isLoadingOrderDetail } = useOrderQueryStore({
+    const { orderDetail: order, isLoadingOrderDetail, invalidateOrders } = useOrderQueryStore({
         orderrId: orderId
     });
+    const [busyAction, setBusyAction] = useState(false);
 
     const handleReassign = () => {
         router.push(ROUTES.dashboard.assignDriver(orderId));
+    };
+
+    const handleChangeStatus = async (newStatus: string) => {
+        setBusyAction(true);
+        try {
+            await api.put(`/orders/${orderId}/status`, { status: newStatus });
+            toast.success(`Estado actualizado a ${newStatus}`);
+            invalidateOrders();
+            router.refresh();
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Transición no permitida";
+            toast.error(msg);
+        } finally {
+            setBusyAction(false);
+        }
+    };
+
+    const handleDeleteOrder = async () => {
+        if (!window.confirm(`¿Eliminar la orden pendiente #${orderId}? Sus paquetes volverán a estado pendiente.`)) return;
+        setBusyAction(true);
+        try {
+            await api.delete(`/orders/${orderId}`);
+            toast.success("Orden eliminada y paquetes liberados");
+            invalidateOrders();
+            router.push(ROUTES.dashboard.orders);
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Solo se pueden eliminar órdenes pendientes";
+            toast.error(msg);
+        } finally {
+            setBusyAction(false);
+        }
     };
 
     if (isLoadingOrderDetail) {
@@ -129,9 +164,35 @@ export default function OrderDetailPage() {
                         }`}>
                         {order.Status}
                     </span>
-                    <Button variant="primary" onClick={handleReassign} className="whitespace-nowrap">
-                        Reasignar
-                    </Button>
+                    {order.Status !== "entregado" && order.Status !== "cancelado" && (
+                        <>
+                            <select
+                                disabled={busyAction}
+                                value={order.Status}
+                                onChange={(e) => handleChangeStatus(e.target.value)}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+                            >
+                                <option value="pendiente">Pendiente</option>
+                                <option value="asignada">Asignada</option>
+                                <option value="en camino">En Camino</option>
+                                <option value="entregado">Entregado</option>
+                                <option value="incidente">Incidente</option>
+                                <option value="cancelado">Cancelado</option>
+                            </select>
+                            <Button variant="primary" onClick={handleReassign} className="whitespace-nowrap">
+                                Reasignar
+                            </Button>
+                        </>
+                    )}
+                    {order.Status === "pendiente" && (
+                        <button
+                            disabled={busyAction}
+                            onClick={handleDeleteOrder}
+                            className="rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer"
+                        >
+                            Eliminar Orden
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -144,7 +205,7 @@ export default function OrderDetailPage() {
                         </svg>
                         Conductor Asignado
                     </h3>
-                    {order.Driver ? (
+                    {order.Driver && order.Driver.ID > 0 ? (
                         <div className="space-y-3">
                             <div className="flex justify-between border-b border-slate-100 pb-2">
                                 <span className="text-slate-500 text-sm">Nombre</span>
@@ -173,7 +234,7 @@ export default function OrderDetailPage() {
                         </svg>
                         Vehículo
                     </h3>
-                    {order.Vehicle ? (
+                    {order.Vehicle && order.Vehicle.ID > 0 ? (
                         <div className="grid grid-cols-2 gap-4">
                             <div>
                                 <p className="text-xs text-slate-500 uppercase tracking-wider">Placa</p>

@@ -1,154 +1,246 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { AdvancedGoogleMap } from "@/modules/shared/components/AdvancedGoogleMap";
-import { useIncidentsQuery } from "@/modules/dashboard/incidents/hooks/useIncidentsQuery";
-import { getMapBounds } from "@/modules/shared/utils/mapHelpers";
-import { IncidentInfoWindow } from "@/modules/shared/components/IncidentInfoWindow";
-import { FiSearch, FiRefreshCw } from "react-icons/fi";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api, API_BASE_URL } from "@/lib/apiClient";
+import { useAuthStore } from "@/modules/auth/login/store/authStore";
+import { PageHeader } from "@/modules/dashboard/components/PageHeader";
+import { HybridMap, type MapMarkerItem } from "@/modules/shared/components/HybridMap";
+import { toast } from "sonner";
 
-export default function DashboardPanelPage() {
-    const [searchQuery, setSearchQuery] = useState("");
+interface KPIData {
+    tat_avg_hours: number;
+    otd_percentage: number;
+    incidence_rate_per_100: number;
+    pod_compliance_percentage: number;
+    fleet_utilization: {
+        total_drivers: number;
+        active_drivers: number;
+        busy_drivers: number;
+        driver_utilization: number;
+        total_vehicles: number;
+        busy_vehicles: number;
+        vehicle_utilization: number;
+    };
+    revenue: {
+        total_cop: number;
+        collected_cop: number;
+        pending_cop: number;
+        collection_rate_pct: number;
+        paid_packages: number;
+        total_packages: number;
+    };
+    counts: {
+        total_packages: number;
+        delivered_packages: number;
+        total_incidents: number;
+        open_incidents: number;
+    };
+    orders_by_status: Record<string, number>;
+    packages_by_status: Record<string, number>;
+    incidents_by_category: Record<string, number>;
+    daily_trend: { date: string; delivered: number; created: number }[];
+}
 
-    // Fetch incidents from API using React Query
-    const { incidents, isLoading, refetch } = useIncidentsQuery();
+interface ActiveOrderMapItem {
+    order_id: number;
+    status: string;
+    driver_name: string;
+    vehicle_plate: string;
+    last_location?: { latitude: number; longitude: number; timestamp: string };
+}
 
-    // Filter incidents based on search query
-    const filteredIncidents = useMemo(() => {
-        return incidents.filter(incident =>
-            incident.id.toString().includes(searchQuery.toLowerCase()) ||
-            incident.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            incident.driver_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            incident.driver_lastname?.toLowerCase().includes(searchQuery.toLowerCase())
-        );
-    }, [incidents, searchQuery]);
+export default function PanelPage() {
+    const token = useAuthStore((s) => s.token);
 
-    // Create markers for the map from incidents
-    const mapMarkers = useMemo(() => {
-        return incidents.map(incident => ({
-            id: `incident-${incident.id}`,
-            type: 'incident' as const,
-            position: { lat: incident.latitude, lng: incident.longitude },
-            icon: '⚠️',
-            label: `INC-${incident.id}`,
-            infoContent: <IncidentInfoWindow incident={incident} />,
-        }));
-    }, [incidents]);
+    const { data: kpis, isLoading } = useQuery<KPIData>({
+        queryKey: ["analytics", "kpis"],
+        queryFn: async () => {
+            const res = await api.get("/analytics/kpis");
+            return res.data.data;
+        },
+        refetchInterval: 30000,
+    });
 
-    const mapBounds = getMapBounds(mapMarkers);
+    const { data: activeOrders = [] } = useQuery<ActiveOrderMapItem[]>({
+        queryKey: ["admin", "active-orders-summary"],
+        queryFn: async () => {
+            const res = await api.get("/admin/tracking/active-orders");
+            return res.data.data || [];
+        },
+        refetchInterval: 20000,
+    });
 
-    const getStatusColor = (status: string) => {
-        switch (status) {
-            case "Abierto":
-                return "bg-red-100 text-red-700";
-            case "En Progreso":
-                return "bg-yellow-100 text-yellow-700";
-            case "Cerrado":
-                return "bg-green-100 text-green-700";
-            default:
-                return "bg-gray-100 text-gray-700";
+    const markers: MapMarkerItem[] = useMemo(
+        () =>
+            activeOrders
+                .filter((o) => o.last_location)
+                .map((o) => ({
+                    id: `order-${o.order_id}`,
+                    position: {
+                        lat: o.last_location!.latitude,
+                        lng: o.last_location!.longitude,
+                    },
+                    title: `Orden #${o.order_id} — ${o.driver_name || "Conductor"}`,
+                    subtitle: `${o.status} · Placa ${o.vehicle_plate || "N/A"}`,
+                    color: o.status === "incidente" ? "red" : "blue",
+                })),
+        [activeOrders]
+    );
+
+    const handleDownloadReport = async (type: "orders" | "incidents" | "packages", format: "csv" | "pdf") => {
+        try {
+            const res = await fetch(`${API_BASE_URL}/reports/export?type=${type}&format=${format}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+            });
+            if (!res.ok) throw new Error("Error exportando");
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `protrack_${type}.${format}`;
+            a.click();
+            URL.revokeObjectURL(url);
+            toast.success(`Reporte ${type.toUpperCase()} (${format.toUpperCase()}) descargado`);
+        } catch {
+            toast.error("No se pudo exportar el reporte");
         }
     };
 
+    const maxDaily = useMemo(() => {
+        if (!kpis?.daily_trend?.length) return 1;
+        return Math.max(1, ...kpis.daily_trend.map((d) => Math.max(d.created, d.delivered)));
+    }, [kpis]);
+
     return (
         <div className="space-y-8">
-            {/* Header */}
-            <div className="flex items-center justify-between">
-                <div>
-                    <h1 className="text-2xl font-bold text-slate-900">Panel de Control</h1>
-                    <p className="text-sm text-slate-600 mt-1">
-                        {incidents.length} incidentes registrados
-                    </p>
-                </div>
-
-                {/* Search Bar */}
-                <div className="flex gap-2 items-center">
+            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <PageHeader
+                    eyebrow="Centro de Control ProTrack"
+                    title="Panel Ejecutivo y KPIs Operativos"
+                    description="Métricas en vivo del modelo de negocio: SLA (OTD), TAT, cumplimiento POD, utilización de flota y recaudo B2B."
+                />
+                <div className="flex flex-wrap gap-2">
                     <button
-                        onClick={() => refetch()}
-                        disabled={isLoading}
-                        className="p-2 hover:bg-slate-100 rounded-lg transition-colors disabled:opacity-50"
-                        title="Actualizar"
+                        onClick={() => handleDownloadReport("orders", "pdf")}
+                        className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
                     >
-                        <FiRefreshCw size={18} className={isLoading ? "animate-spin text-blue-600" : "text-slate-600"} />
+                        Exportar Órdenes PDF
                     </button>
-                    <div className="relative w-96">
-                        <FiSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                        <input
-                            type="text"
-                            placeholder="Buscar órdenes, vehículos..."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            className="w-full rounded-lg border border-slate-300 bg-slate-50 pl-10 pr-4 py-2 text-sm focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-                        />
-                    </div>
+                    <button
+                        onClick={() => handleDownloadReport("packages", "csv")}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                        Exportar Recaudo Excel/CSV
+                    </button>
+                    <button
+                        onClick={() => handleDownloadReport("incidents", "pdf")}
+                        className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                    >
+                        Incidencias PDF
+                    </button>
                 </div>
             </div>
 
-            {/* Real-time Map Section */}
-            <div className="space-y-4">
-                <h2 className="text-lg font-semibold text-slate-900">Mapa en Tiempo Real</h2>
-                <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    <AdvancedGoogleMap
-                        center={mapBounds.center}
-                        zoom={mapBounds.zoom}
-                        className="w-full h-96"
-                        markers={mapMarkers}
-                        enableClustering={true}
-                    />
+            {isLoading || !kpis ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    {[1, 2, 3, 4].map((n) => (
+                        <div key={n} className="h-32 animate-pulse rounded-2xl bg-slate-200" />
+                    ))}
                 </div>
-            </div>
+            ) : (
+                <>
+                    {/* 6 Core Business Model KPI Cards */}
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Puntualidad (OTD / SLA)</p>
+                            <p className="mt-2 text-3xl font-bold text-emerald-600">{kpis.otd_percentage}%</p>
+                            <p className="mt-1 text-xs text-slate-500">
+                                {kpis.counts.delivered_packages} de {kpis.counts.total_packages} paquetes entregados
+                            </p>
+                        </div>
 
-            {/* Incidents Section */}
-            <div className="space-y-4">
-                <h2 className="text-lg font-semibold text-slate-900">Incidentes Recientes</h2>
-                <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    <div className="bg-slate-50 px-6 py-3 border-b border-slate-200">
-                        <div className="grid grid-cols-5 gap-4 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                            <div>ID</div>
-                            <div>Estado</div>
-                            <div>Ubicación</div>
-                            <div>Fecha</div>
-                            <div>Descripción</div>
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tiempo Promedio de Entrega (TAT)</p>
+                            <p className="mt-2 text-3xl font-bold text-blue-600">{kpis.tat_avg_hours} h</p>
+                            <p className="mt-1 text-xs text-slate-500">Promedio desde creación hasta confirmación POD</p>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Entregas con Evidencia Válida (POD)</p>
+                            <p className="mt-2 text-3xl font-bold text-indigo-600">{kpis.pod_compliance_percentage}%</p>
+                            <p className="mt-1 text-xs text-slate-500">Meta ANS: 100% con foto + sello SHA-256 Ley 527</p>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tasa de Incidencias / 100 Entregas</p>
+                            <p className="mt-2 text-3xl font-bold text-amber-600">{kpis.incidence_rate_per_100}</p>
+                            <p className="mt-1 text-xs text-slate-500">
+                                {kpis.counts.open_incidents} abiertas de {kpis.counts.total_incidents} totales
+                            </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Utilización de Flota</p>
+                            <p className="mt-2 text-3xl font-bold text-slate-900">
+                                {kpis.fleet_utilization.driver_utilization}%
+                            </p>
+                            <p className="mt-1 text-xs text-slate-500">
+                                Conductores en ruta: {kpis.fleet_utilization.busy_drivers}/{kpis.fleet_utilization.active_drivers} · Vehículos: {kpis.fleet_utilization.busy_vehicles}/{kpis.fleet_utilization.total_vehicles}
+                            </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Ingresos y Recaudo por Flete</p>
+                            <p className="mt-2 text-2xl font-bold text-slate-900">
+                                COP ${kpis.revenue.total_cop.toLocaleString("es-CO")}
+                            </p>
+                            <p className="mt-1 text-xs text-emerald-700">
+                                Recaudado: ${kpis.revenue.collected_cop.toLocaleString("es-CO")} ({kpis.revenue.collection_rate_pct}%) · Pendiente: ${kpis.revenue.pending_cop.toLocaleString("es-CO")}
+                            </p>
                         </div>
                     </div>
-                    <div className="divide-y divide-slate-200">
-                        {isLoading ? (
-                            <div className="px-6 py-8 text-center">
-                                <FiRefreshCw className="animate-spin h-6 w-6 mx-auto text-slate-400 mb-2" />
-                                <p className="text-sm text-slate-500">Cargando incidentes...</p>
-                            </div>
-                        ) : filteredIncidents.length === 0 ? (
-                            <div className="px-6 py-8 text-center">
-                                <p className="text-sm text-slate-500">No hay incidentes recientes</p>
-                            </div>
-                        ) : (
-                            filteredIncidents.slice(0, 5).map((incident) => (
-                                <div key={incident.id} className="px-6 py-4 hover:bg-slate-50">
-                                    <div className="grid grid-cols-5 gap-4 items-center">
-                                        <div className="text-sm font-medium text-slate-900">
-                                            INC-{incident.id.toString().padStart(3, '0')}
+
+                    {/* Trend Chart + Live Fleet Map */}
+                    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-5">
+                            <h3 className="text-base font-semibold text-slate-900">Actividad últimos 14 días</h3>
+                            <p className="text-xs text-slate-500 mb-4">Paquetes registrados (gris) vs. entregados (azul)</p>
+                            <div className="flex h-48 items-end gap-1.5 pt-4">
+                                {kpis.daily_trend.map((d) => (
+                                    <div key={d.date} className="flex flex-1 flex-col items-center gap-1">
+                                        <div className="flex w-full items-end justify-center gap-0.5 h-36">
+                                            <div
+                                                title={`${d.date}: ${d.created} creados`}
+                                                style={{ height: `${Math.max(4, (d.created / maxDaily) * 100)}%` }}
+                                                className="w-2 rounded-t bg-slate-300"
+                                            />
+                                            <div
+                                                title={`${d.date}: ${d.delivered} entregados`}
+                                                style={{ height: `${Math.max(4, (d.delivered / maxDaily) * 100)}%` }}
+                                                className="w-2 rounded-t bg-blue-600"
+                                            />
                                         </div>
-                                        <div>
-                                            <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${getStatusColor(incident.status)}`}>
-                                                {incident.status}
-                                            </span>
-                                        </div>
-                                        <div className="text-sm text-slate-600">
-                                            {incident.latitude.toFixed(4)}, {incident.longitude.toFixed(4)}
-                                        </div>
-                                        <div className="text-sm text-slate-600">
-                                            {new Date(incident.timestamp).toLocaleDateString('es-ES')}
-                                        </div>
-                                        <div className="text-sm text-slate-600 truncate">
-                                            {incident.description || 'Sin descripción'}
-                                        </div>
+                                        <span className="text-[10px] text-slate-400">{d.date.slice(8)}</span>
                                     </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 lg:col-span-7">
+                            <div className="flex items-center justify-between mb-3">
+                                <div>
+                                    <h3 className="text-base font-semibold text-slate-900">Mapa Operativo de Flota en Vivo</h3>
+                                    <p className="text-xs text-slate-500">
+                                        {activeOrders.length} orden(es) activas monitoreadas en tiempo real (OpenStreetMap / Google Maps)
+                                    </p>
                                 </div>
-                            ))
-                        )}
+                            </div>
+                            <HybridMap height="260px" markers={markers} />
+                        </div>
                     </div>
-                </div>
-            </div>
+                </>
+            )}
         </div>
     );
 }

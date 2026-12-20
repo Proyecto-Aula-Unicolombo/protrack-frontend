@@ -1,206 +1,160 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { 
-    FiNavigation, 
-    FiPlay, 
-    FiPause, 
-    FiMapPin,
-    FiClock,
-    FiTruck,
-    FiCheckCircle
-} from "react-icons/fi";
-import { Button } from "@/modules/shared/ui/Button";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/apiClient";
+import { useAuthStore } from "@/modules/auth/login/store/authStore";
+import { toast } from "sonner";
 
-interface TrackingControlProps {
-    driverId?: number;
-}
-
-export function TrackingControl({ driverId = 1 }: TrackingControlProps) {
+export function TrackingControl() {
+    const driverId = useAuthStore((s) => s.user?.driver_id);
+    const [selectedOrderId, setSelectedOrderId] = useState<number>(0);
     const [isTracking, setIsTracking] = useState(false);
-    const [isLoading, setIsLoading] = useState(false);
-    const [trackingStartTime, setTrackingStartTime] = useState<Date | null>(null);
-    const [currentTime, setCurrentTime] = useState(new Date());
+    const [lastPos, setLastPos] = useState<{ lat: number; lng: number; at: string } | null>(null);
+    const [stopType, setStopType] = useState("Parada");
+    const [stopDesc, setStopDesc] = useState("");
+    const watchIdRef = useRef<number | null>(null);
 
-    // Actualizar el tiempo cada segundo cuando el tracking está activo
+    const { data } = useQuery({
+        queryKey: ["driver-orders-tracking", driverId],
+        queryFn: async () => (await api.get(`/orders/driver/${driverId}?limit=20`)).data,
+        enabled: Boolean(driverId),
+    });
+
+    const activeOrders = (data?.items || []).filter(
+        (o: { Status: string }) => o.Status === "asignada" || o.Status === "en camino"
+    );
+
     useEffect(() => {
-        let interval: NodeJS.Timeout;
-        
-        if (isTracking && trackingStartTime) {
-            interval = setInterval(() => {
-                setCurrentTime(new Date());
-            }, 1000);
+        if (!selectedOrderId && activeOrders.length > 0) {
+            setSelectedOrderId(activeOrders[0].ID);
         }
+    }, [activeOrders, selectedOrderId]);
 
-        return () => {
-            if (interval) {
-                clearInterval(interval);
-            }
-        };
-    }, [isTracking, trackingStartTime]);
-
-    const handleToggleTracking = async () => {
-        setIsLoading(true);
-        
-        try {
-            // Simular llamada a API
-            await new Promise(resolve => setTimeout(resolve, 1000));
-            
-            if (isTracking) {
-                // Detener tracking
-                setIsTracking(false);
-                setTrackingStartTime(null);
-            } else {
-                // Iniciar tracking
-                setIsTracking(true);
-                setTrackingStartTime(new Date());
-            }
-        } catch (error) {
-            console.error("Error al cambiar estado de tracking:", error);
-        } finally {
-            setIsLoading(false);
+    const stopTracking = () => {
+        if (watchIdRef.current !== null && navigator.geolocation) {
+            navigator.geolocation.clearWatch(watchIdRef.current);
+            watchIdRef.current = null;
         }
+        setIsTracking(false);
     };
 
-    const formatTrackingTime = () => {
-        if (!trackingStartTime) return "00:00:00";
-        
-        const diff = currentTime.getTime() - trackingStartTime.getTime();
-        const hours = Math.floor(diff / (1000 * 60 * 60));
-        const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-        const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-        
-        return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+    useEffect(() => () => stopTracking(), []);
+
+    const startTracking = () => {
+        if (!selectedOrderId) {
+            toast.error("Selecciona una orden activa primero");
+            return;
+        }
+        if (!navigator.geolocation) {
+            toast.error("Tu navegador no soporta geolocalización GPS");
+            return;
+        }
+        setIsTracking(true);
+        watchIdRef.current = navigator.geolocation.watchPosition(
+            async (pos) => {
+                const { latitude, longitude, accuracy, speed } = pos.coords;
+                try {
+                    await api.post("/tracks", {
+                        order_id: selectedOrderId,
+                        latitude,
+                        longitude,
+                        accuracy_m: accuracy,
+                        speed_kmh: speed ? speed * 3.6 : undefined,
+                        recorded_at: new Date().toISOString(),
+                    });
+                    setLastPos({ lat: latitude, lng: longitude, at: new Date().toLocaleTimeString("es-CO") });
+                } catch {
+                    // silent retry on next GPS tick
+                }
+            },
+            () => {
+                toast.error("Permiso de ubicación denegado o GPS no disponible");
+                stopTracking();
+            },
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        );
+        toast.success("Transmisión GPS en vivo iniciada");
+    };
+
+    const registerStop = async () => {
+        if (!selectedOrderId || !lastPos) {
+            toast.error("Activa el GPS primero para registrar una parada con coordenadas reales");
+            return;
+        }
+        try {
+            await api.post("/stops/register", {
+                order_id: selectedOrderId,
+                latitude: lastPos.lat,
+                longitude: lastPos.lng,
+                type_stop: stopType,
+                description: stopDesc.trim() || undefined,
+            });
+            setStopDesc("");
+            toast.success(`Parada (${stopType}) registrada correctamente`);
+        } catch {
+            toast.error("No se pudo registrar la parada");
+        }
     };
 
     return (
-        <div className="p-4 lg:p-8">
-            {/* Header */}
-            <div className="mb-6">
-                <h1 className="text-2xl font-bold text-slate-900 mb-2">Control de Tracking</h1>
-                <p className="text-slate-600">Gestiona tu estado de seguimiento en tiempo real</p>
+        <div className="max-w-xl space-y-6 rounded-2xl border border-slate-200 bg-white p-6">
+            <div>
+                <h1 className="text-xl font-bold text-slate-900">Control de Telemetría GPS y Paradas</h1>
+                <p className="text-xs text-slate-500">Envía coordenadas reales WGS84 al centro de control y portal público.</p>
             </div>
 
-            {/* Estado Actual */}
-            <div className="bg-white rounded-xl border border-slate-200 p-6 mb-6">
-                <div className="flex items-center gap-4 mb-4">
-                    <div className={`w-12 h-12 rounded-full flex items-center justify-center ${
-                        isTracking ? 'bg-green-100' : 'bg-gray-100'
-                    }`}>
-                        <FiNavigation 
-                            size={24} 
-                            className={isTracking ? 'text-green-600' : 'text-gray-400'} 
-                        />
-                    </div>
-                    <div>
-                        <h2 className="text-lg font-semibold text-slate-900">
-                            Estado del Tracking
-                        </h2>
-                        <p className={`text-sm font-medium ${
-                            isTracking ? 'text-green-600' : 'text-gray-500'
-                        }`}>
-                            {isTracking ? 'Activo' : 'Inactivo'}
-                        </p>
-                    </div>
-                </div>
+            <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Orden Activa</label>
+                <select
+                    value={selectedOrderId}
+                    onChange={(e) => setSelectedOrderId(Number(e.target.value))}
+                    className="w-full rounded-lg border px-3 py-2 text-sm"
+                >
+                    <option value={0}>Selecciona una orden...</option>
+                    {activeOrders.map((o: { ID: number; Status: string; TypeService: string }) => (
+                        <option key={o.ID} value={o.ID}>
+                            Orden #{o.ID} — {o.Status} ({o.TypeService})
+                        </option>
+                    ))}
+                </select>
+            </div>
 
-                {isTracking && (
-                    <div className="bg-green-50 border border-green-200 rounded-lg p-4">
-                        <div className="flex items-center gap-2 mb-2">
-                            <FiCheckCircle size={16} className="text-green-600" />
-                            <span className="text-sm font-medium text-green-800">
-                                Tracking en curso
-                            </span>
-                        </div>
-                        <div className="flex items-center gap-2 text-sm text-green-700">
-                            <FiClock size={14} />
-                            <span>Tiempo activo: {formatTrackingTime()}</span>
-                        </div>
-                    </div>
+            <div className="flex gap-3">
+                {!isTracking ? (
+                    <button onClick={startTracking} className="flex-1 rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white hover:bg-blue-700 cursor-pointer">
+                        Activar GPS en Vivo
+                    </button>
+                ) : (
+                    <button onClick={stopTracking} className="flex-1 rounded-xl bg-red-600 py-3 text-sm font-semibold text-white hover:bg-red-700 cursor-pointer">
+                        Detener Transmisión GPS
+                    </button>
                 )}
             </div>
 
-            {/* Información del Conductor */}
-            <div className="bg-white rounded-xl border border-slate-200 p-6 mb-6">
-                <h3 className="text-base font-semibold text-slate-900 mb-4">
-                    Información del Conductor
-                </h3>
-                <div className="space-y-3">
-                    <div className="flex items-center gap-3">
-                        <FiTruck size={16} className="text-slate-500" />
-                        <span className="text-sm text-slate-600">ID del Conductor:</span>
-                        <span className="text-sm font-medium text-slate-900">#{driverId}</span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <FiMapPin size={16} className="text-slate-500" />
-                        <span className="text-sm text-slate-600">Ubicación:</span>
-                        <span className="text-sm font-medium text-slate-900">
-                            {isTracking ? 'Compartiendo ubicación' : 'No disponible'}
-                        </span>
-                    </div>
+            {lastPos && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-900">
+                    Última ubicación enviada: <strong>{lastPos.lat.toFixed(5)}, {lastPos.lng.toFixed(5)}</strong> a las {lastPos.at}
                 </div>
-            </div>
+            )}
 
-            {/* Controles */}
-            <div className="bg-white rounded-xl border border-slate-200 p-6">
-                <h3 className="text-base font-semibold text-slate-900 mb-4">
-                    Controles de Seguimiento
-                </h3>
-                
-                <div className="space-y-4">
-                    <Button
-                        onClick={handleToggleTracking}
-                        disabled={isLoading}
-                        className={`w-full flex items-center justify-center gap-3 py-3 text-base font-medium ${
-                            isTracking 
-                                ? 'bg-red-600 hover:bg-red-700 text-white' 
-                                : 'bg-green-600 hover:bg-green-700 text-white'
-                        }`}
-                    >
-                        {isLoading ? (
-                            <>
-                                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                <span>Procesando...</span>
-                            </>
-                        ) : isTracking ? (
-                            <>
-                                <FiPause size={20} />
-                                <span>Detener Tracking</span>
-                            </>
-                        ) : (
-                            <>
-                                <FiPlay size={20} />
-                                <span>Iniciar Tracking</span>
-                            </>
-                        )}
-                    </Button>
-
-                    <div className="text-center">
-                        <p className="text-sm text-slate-600">
-                            {isTracking 
-                                ? 'Tu ubicación se está compartiendo con el sistema de seguimiento'
-                                : 'Inicia el tracking para compartir tu ubicación en tiempo real'
-                            }
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            {/* Información Adicional */}
-            <div className="mt-6 bg-blue-50 border border-blue-200 rounded-xl p-4">
-                <div className="flex items-start gap-3">
-                    <FiNavigation size={16} className="text-blue-600 mt-0.5" />
-                    <div>
-                        <h4 className="text-sm font-medium text-blue-900 mb-1">
-                            Acerca del Tracking
-                        </h4>
-                        <p className="text-sm text-blue-700">
-                            El sistema de tracking permite a los clientes y al centro de control 
-                            conocer tu ubicación en tiempo real durante las entregas. 
-                            Puedes activarlo y desactivarlo según sea necesario.
-                        </p>
-                    </div>
-                </div>
+            <div className="border-t pt-4 space-y-3">
+                <h2 className="text-sm font-bold text-slate-900">Registrar Parada Operativa (CU20)</h2>
+                <select value={stopType} onChange={(e) => setStopType(e.target.value)} className="w-full rounded-lg border px-3 py-2 text-sm">
+                    <option value="Parada">Parada (Descanso / Combustible)</option>
+                    <option value="Recogida">Recogida</option>
+                    <option value="Entrega">Entrega</option>
+                    <option value="Incidente">Incidente</option>
+                </select>
+                <input
+                    className="w-full rounded-lg border px-3 py-2 text-sm"
+                    placeholder="Descripción de la parada..."
+                    value={stopDesc}
+                    onChange={(e) => setStopDesc(e.target.value)}
+                />
+                <button onClick={registerStop} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white cursor-pointer">
+                    Registrar Parada con GPS
+                </button>
             </div>
         </div>
     );

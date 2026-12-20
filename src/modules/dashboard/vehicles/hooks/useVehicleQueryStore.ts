@@ -34,7 +34,7 @@ const fetchVehicleById = async (id: number): Promise<VehicleDetail> => {
 };
 
 const createVehicleAPI = async (data: CreateVehicleSchema): Promise<VehicleListItem> => {
-    const payload: any = {
+    const payload: Record<string, unknown> = {
         plate: data.plate,
         model: data.model,
         brand: data.brand,
@@ -42,7 +42,7 @@ const createVehicleAPI = async (data: CreateVehicleSchema): Promise<VehicleListI
         vehicle_type: data.vehicleType,
     };
 
-    const resp = await vehiclesRepository.create(payload);
+    const resp = await vehiclesRepository.create(payload as never);
 
     return (resp as unknown) as VehicleListItem;
 };

@@ -1,14 +1,13 @@
-import type { ReactNode } from "react";
-import { DashboardLayout } from "@/modules/dashboard/layouts/DashboardLayout";
 import { ProtectedRoute } from "@/modules/auth/components/ProtectRoute";
+import { DashboardLayout } from "@/modules/dashboard/layouts/DashboardLayout";
 
 export default function DashboardGroupLayout({
     children,
 }: {
-    children: ReactNode;
+    children: React.ReactNode;
 }) {
     return (
-        <ProtectedRoute allowedRoles={['admin', 'coord', 'driver']}>
+        <ProtectedRoute allowedRoles={['superadmin', 'admin', 'coord']}>
             <DashboardLayout>{children}</DashboardLayout>
         </ProtectedRoute>
     );

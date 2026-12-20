@@ -32,15 +32,15 @@ const fetchOrdersUnassigned = async (params?: OrderListParams): Promise<OrdersLi
 }
 
 const createOrderAPI = async (data: CreateOrderSchema): Promise<OrderListItem> => {
-    const payload: any = {
+    const payload: Record<string, unknown> = {
         observation: data.notes || "",
         driver_id: data.driverId,
         vehicle_id: data.vehicleId,
         package_ids: data.package_ids.map(id => Number(id)),
         type_service: data.serviceType,
-    }
+    };
 
-    const res = await ordersRepository.create(payload);
+    const res = await ordersRepository.create(payload as never);
     return (res as unknown) as OrderListItem;
 };
 

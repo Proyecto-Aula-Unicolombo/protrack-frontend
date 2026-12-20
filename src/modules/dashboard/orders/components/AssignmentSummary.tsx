@@ -1,12 +1,23 @@
 import { memo } from "react";
 
-export const AssignmentSummary = memo(({
+interface AssignmentDriverSummary {
+    Name?: string;
+    LastName?: string;
+}
+
+interface AssignmentVehicleSummary {
+    Plate?: string;
+    Brand?: string;
+    Model?: string;
+}
+
+function AssignmentSummaryComponent({
     driver,
     vehicle
 }: {
-    driver?: any;
-    vehicle?: any;
-}) => {
+    driver?: AssignmentDriverSummary;
+    vehicle?: AssignmentVehicleSummary;
+}) {
     if (!driver || !vehicle) return null;
 
     return (
@@ -20,4 +31,7 @@ export const AssignmentSummary = memo(({
             </div>
         </div>
     );
-});
+}
+
+export const AssignmentSummary = memo(AssignmentSummaryComponent);
+AssignmentSummary.displayName = "AssignmentSummary";

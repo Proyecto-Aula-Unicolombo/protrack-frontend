@@ -1,81 +1,20 @@
-import type { IncidentListItem } from "@/mocks/incidents";
-import type { DriverListItem } from "@/mocks/drivers";
+import React from 'react';
 
-// Map marker types
 export interface MapMarker {
     id: string;
     position: { lat: number; lng: number };
     title?: string;
     icon?: string;
     type: 'incident' | 'driver' | 'vehicle' | 'delivery';
-    data?: IncidentListItem | DriverListItem | unknown;
+    data?: unknown;
     infoContent?: React.ReactNode;
 }
 
-// Import React for JSX
-import React from 'react';
-
-// Convert incidents to map markers
-export function incidentsToMarkers(incidents: IncidentListItem[]): MapMarker[] {
-    return incidents.map(incident => ({
-        id: `incident-${incident.id}`,
-        position: incident.StopLocation || { lat: 10.3910, lng: -75.4794 },
-        title: `${incident.description} - ${incident.Destination}`,
-        icon: getIncidentIcon(incident.status),
-        type: 'incident' as const,
-        data: incident
-    }));
-}
-
-// Convert drivers to map markers (if they have location data)
-export function driversToMarkers(drivers: DriverListItem[]): MapMarker[] {
-    // For now, we'll use mock locations since drivers don't have location in the current data
-    // In a real app, this would come from GPS tracking
-    return drivers
-        .filter(driver => driver.status === "Activo")
-        .map((driver, index) => ({
-            id: `driver-${driver.id}`,
-            position: getMockDriverLocation(index),
-            title: `${driver.User.Name} ${driver.User.LastName} - ${driver.Vehicle?.Plate || 'Sin vehículo'}`,
-            icon: '🚚',
-            type: 'driver' as const,
-            data: driver
-        }));
-}
-
-// Get incident icon based on status
-function getIncidentIcon(status: string): string {
-    switch (status) {
-        case "Abierto":
-            return '🔴';
-        case "En Progreso":
-            return '🟡';
-        case "Cerrado":
-            return '🟢';
-        default:
-            return '⚪';
-    }
-}
-
-// Mock driver locations for demonstration (around Cartagena de Indias)
-function getMockDriverLocation(index: number): { lat: number; lng: number } {
-    const baseLocations = [
-        { lat: 10.3910, lng: -75.4794 }, // Centro de Cartagena
-        { lat: 10.4010, lng: -75.4694 }, // Bocagrande
-        { lat: 10.3810, lng: -75.4894 }, // Getsemaní
-        { lat: 10.4110, lng: -75.4594 }, // Castillogrande
-        { lat: 10.3710, lng: -75.4994 }, // San Diego
-    ];
-
-    return baseLocations[index % baseLocations.length];
-}
-
-// Calculate distance between two points (Haversine formula)
 export function calculateDistance(
     point1: { lat: number; lng: number },
     point2: { lat: number; lng: number }
 ): number {
-    const R = 6371; // Earth's radius in kilometers
+    const R = 6371;
     const dLat = (point2.lat - point1.lat) * Math.PI / 180;
     const dLng = (point2.lng - point1.lng) * Math.PI / 180;
     const a =
@@ -86,7 +25,6 @@ export function calculateDistance(
     return R * c;
 }
 
-// Get map bounds for a set of markers
 export function getMapBounds(markers: MapMarker[]): {
     center: { lat: number; lng: number };
     zoom: number;
@@ -97,7 +35,6 @@ export function getMapBounds(markers: MapMarker[]): {
 
     const lats = markers.map(m => m.position.lat);
     const lngs = markers.map(m => m.position.lng);
-
     const minLat = Math.min(...lats);
     const maxLat = Math.max(...lats);
     const minLng = Math.min(...lngs);
@@ -105,14 +42,10 @@ export function getMapBounds(markers: MapMarker[]): {
 
     const center = {
         lat: (minLat + maxLat) / 2,
-        lng: (minLng + maxLng) / 2
+        lng: (minLng + maxLng) / 2,
     };
 
-    // Simple zoom calculation based on bounds
-    const latDiff = maxLat - minLat;
-    const lngDiff = maxLng - minLng;
-    const maxDiff = Math.max(latDiff, lngDiff);
-
+    const maxDiff = Math.max(maxLat - minLat, maxLng - minLng);
     let zoom = 13;
     if (maxDiff > 0.1) zoom = 10;
     else if (maxDiff > 0.05) zoom = 11;

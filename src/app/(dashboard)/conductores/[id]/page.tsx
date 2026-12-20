@@ -7,18 +7,19 @@ import { useDriverQueryStore } from "@/modules/dashboard/drivers/hooks/useDriver
 export default function DriverDetailRoute() {
     const { id } = useParams();
     const driverId = Number(id);
+    const validId = !Number.isNaN(driverId) && driverId > 0 ? driverId : undefined;
 
-    if (Number.isNaN(driverId)) {
+    const {
+        driverDetail,
+        isLoadingDetail,
+        isErrorDetail,
+    } = useDriverQueryStore({
+        driverId: validId,
+    });
+
+    if (!validId) {
         notFound();
     }
-
-    const { 
-        driverDetail, 
-        isLoadingDetail, 
-        isErrorDetail 
-    } = useDriverQueryStore({ 
-        driverId: driverId 
-    });
 
     if (isLoadingDetail) {
         return (

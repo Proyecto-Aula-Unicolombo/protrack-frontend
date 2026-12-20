@@ -1,11 +1,18 @@
 import { AuthLayout } from "@/modules/auth/components/AuthLayout";
-import { LoginForm } from "@/modules/auth/login/components/LoginForm";
-import { LoginTitle } from "@/modules/auth/login/components/LoginTitle";
+import { LoginForm } from "../components/LoginForm";
+import { LoginTitle } from "../components/LoginTitle";
 
 export function LoginPage() {
   return (
-    <AuthLayout>
-      <LoginTitle title="Bienvenido a Logistica Express" />
+    <AuthLayout
+      brandName="ProTrack"
+      heading={
+        <LoginTitle
+          title="Bienvenido a ProTrack"
+          subtitle="Centro de control logístico, Portal B2B y Operaciones de Última Milla."
+        />
+      }
+    >
       <LoginForm />
     </AuthLayout>
   );

@@ -1,15 +1,15 @@
 import { EditVehiclePage } from "@/modules/dashboard/vehicles/ui/EditVehiclePage";
 
 interface EditVehicleRouteProps {
-    params: {
+    params: Promise<{
         id: string;
-    };
+    }>;
 }
 
 export default async function EditVehicleRoute({ params }: EditVehicleRouteProps) {
-    const {id} = await params;
+    const { id } = await params;
     const vehicleId = parseInt(id, 10);
-    
+
     if (isNaN(vehicleId)) {
         return (
             <div className="space-y-8">

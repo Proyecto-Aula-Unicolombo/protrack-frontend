@@ -16,13 +16,21 @@ interface UpdateUserPayload {
     data: UpdateUserSchema;
 }
 
-const transformAPIUser = (apiUser: any): UserListItem => {
+interface RawAPIUser {
+    ID: number;
+    Name: string;
+    LastName: string;
+    Email: string;
+    Role: string;
+}
+
+const transformAPIUser = (apiUser: RawAPIUser): UserListItem => {
     return {
         ID: apiUser.ID,
         Name: apiUser.Name,
         LastName: apiUser.LastName,
         Email: apiUser.Email,
-        Role: apiUser.Role,
+        Role: apiUser.Role as UserListItem["Role"],
         status: "Activo",
     };
 };
@@ -46,7 +54,7 @@ const fetchUsers = async (params?: UserListParams): Promise<UsersListAPIResponse
 };
 
 const createUserAPI = async (data: CreateUserSchema): Promise<UserListItem> => {
-    const payload: any = {
+    const payload: Record<string, unknown> = {
         name: data.name,
         last_name: data.lastName,
         email: data.email,
@@ -56,12 +64,12 @@ const createUserAPI = async (data: CreateUserSchema): Promise<UserListItem> => {
         num_licence: data.license,
     };
 
-    const res = await usersRepository.create(payload);
+    const res = await usersRepository.create(payload as never);
     return (res as unknown) as UserListItem;
 };
 
 const updateUserAPI = async (pyl: UpdateUserPayload): Promise<UserListItem> => {
-    const payload: any = {
+    const payload: Record<string, unknown> = {
         name: pyl.data.name,
         last_name: pyl.data.lastName,
         email: pyl.data.email,
@@ -74,7 +82,7 @@ const updateUserAPI = async (pyl: UpdateUserPayload): Promise<UserListItem> => {
         payload.password = pyl.data.password;
     }
 
-    const resp = await usersRepository.update(String(pyl.id), payload);
+    const resp = await usersRepository.update(String(pyl.id), payload as never);
 
     return (resp as unknown) as UserListItem;
 };

@@ -12,20 +12,13 @@ export function TrackingSearch() {
     const [orderNumber, setOrderNumber] = useState("");
     const [isSearching, setIsSearching] = useState(false);
 
-    const handleSearch = async () => {
+    const handleSearch = () => {
         if (!orderNumber.trim()) return;
-
         setIsSearching(true);
-
-        // Simulate search delay
-        await new Promise(resolve => setTimeout(resolve, 800));
-
-        // Navigate to tracking page
         router.push(ROUTES.client.trackOrder(orderNumber.trim()));
-        setIsSearching(false);
     };
 
-    const handleKeyPress = (e: React.KeyboardEvent) => {
+    const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === "Enter") {
             handleSearch();
         }
@@ -61,7 +54,7 @@ export function TrackingSearch() {
                                     placeholder="Ingresa el número de pedido"
                                     value={orderNumber}
                                     onChange={(e) => setOrderNumber(e.target.value)}
-                                    onKeyPress={handleKeyPress}
+                                    onKeyDown={handleKeyDown}
                                     className="w-full text-center text-lg py-4 px-6 bg-slate-50 border-slate-200 rounded-xl focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all"
                                     disabled={isSearching}
                                 />

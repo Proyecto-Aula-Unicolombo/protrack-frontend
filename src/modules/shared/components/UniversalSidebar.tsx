@@ -64,7 +64,7 @@ export function UniversalSidebar({
     };
 
     const renderNavItem = ({ label, href, icon }: NavigationItem) => {
-        const isActive = pathname === href;
+        const isActive = pathname === href || (href !== '/' && pathname.startsWith(href + '/'));
 
         return (
             <Link
@@ -82,7 +82,7 @@ export function UniversalSidebar({
     };
 
     const renderMobileNavItem = ({ label, href, icon }: NavigationItem) => {
-        const isActive = pathname === href;
+        const isActive = pathname === href || (href !== '/' && pathname.startsWith(href + '/'));
 
         return (
             <button

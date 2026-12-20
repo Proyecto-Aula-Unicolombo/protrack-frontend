@@ -5,40 +5,51 @@ export const ROUTES = {
     dashboard: {
         panel: "/panel",
         tracking: "/rastreo",
+        packages: "/paquetes",
         orders: "/ordenes",
-        createOrder: "/ordenes/crear",
-        orderDetail: (id: number) => `/ordenes/${id}`,
-        assignDriver: (id: number) => `/ordenes/asignar/${id}`,
+        ordersUnassigned: "/ordenes/sin-asignar",
+        ordersCreate: "/ordenes/crear",
+        orderDetail: (id: string | number) => `/ordenes/${id}`,
+        orderAssign: (id: string | number) => `/ordenes/asignar/${id}`,
+        assignDriver: (id: string | number) => `/ordenes/asignar/${id}`,
+        packageDetail: (id: string | number) => `/ordenes/paquete/${id}`,
         drivers: "/conductores",
+        driversCreate: "/conductores/crear",
+        driverDetail: (id: string | number) => `/conductores/${id}`,
         vehicles: "/vehiculos",
+        vehiclesCreate: "/vehiculos/crear",
         createVehicle: "/vehiculos/crear",
-        editVehicle: (id: number) => `/vehiculos/${id}/editar`,
+        vehicleEdit: (id: string | number) => `/vehiculos/${id}/editar`,
+        editVehicle: (id: string | number) => `/vehiculos/${id}/editar`,
         incidents: "/incidencias",
+        senders: "/remitentes",
+        operations: "/operaciones",
         settings: "/configuracion",
-    },
-    settings: {
-        users: "/configuracion/usuarios",
-        createUser: "/configuracion/usuarios/crear",
-        editUser: (id: number) => `/configuracion/usuarios/${id}/editar`,
-    },
-    client: {
-        tracking: "/seguimiento",
-        trackOrder: (orderNumber: string) => `/seguimiento/${orderNumber}`,
+        settingsUsers: "/configuracion/usuarios",
+        settingsUsersCreate: "/configuracion/usuarios/crear",
+        settingsUsersEdit: (id: string | number) => `/configuracion/usuarios/${id}/editar`,
     },
     driver: {
         orders: "/conductor/ordenes",
-        orderDetail: (orderId: number) => `/conductor/ordenes/${orderId}`,
+        orderDetail: (orderId: string | number) => `/conductor/ordenes/${orderId}`,
         packages: "/conductor/paquetes",
-        confirmDelivery: (packageId: number) => `/conductor/paquetes/${packageId}/confirmar-entrega`,
+        confirmDelivery: (packageId: string | number) => `/conductor/paquetes/${packageId}/confirmar-entrega`,
         tracking: "/conductor/tracking",
         history: "/conductor/historial",
         profile: "/conductor/perfil",
-    }
+    },
+    b2b: {
+        portal: "/b2b",
+    },
+    settings: {
+        users: "/configuracion/usuarios",
+        usersCreate: "/configuracion/usuarios/crear",
+        usersEdit: (id: string | number) => `/configuracion/usuarios/${id}/editar`,
+        editUser: (id: string | number) => `/configuracion/usuarios/${id}/editar`,
+    },
+    client: {
+        tracking: "/seguimiento",
+        orderTracking: (orderNumber: string) => `/seguimiento/${encodeURIComponent(orderNumber)}`,
+        trackOrder: (orderNumber: string) => `/seguimiento/${encodeURIComponent(orderNumber)}`,
+    },
 } as const;
-
-type RouteRecord = typeof ROUTES;
-type RouteSections = RouteRecord[keyof RouteRecord];
-
-export type RoutePath = RouteSections[keyof RouteSections];
-export type DashboardRoute = RouteRecord["dashboard"][keyof RouteRecord["dashboard"]];
-export type AuthRoute = RouteRecord["auth"][keyof RouteRecord["auth"]];

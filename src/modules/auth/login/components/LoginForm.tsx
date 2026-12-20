@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
+import Link from "next/link";
 import { useLoginForm } from "@/modules/auth/login/hooks/useLoginForm";
 import { Form } from "@/modules/shared/form/Form";
 import { FormField } from "@/modules/shared/ui/FormField";
@@ -8,18 +9,28 @@ import { Input } from "@/modules/shared/ui/Input";
 import { Button } from "@/modules/shared/ui/Button";
 import type { LoginSchema } from "@/modules/auth/login/schemas/login.schema";
 import { useAuthQuery } from "../hooks/useAuthQuery";
+import { useAuthStore } from "../store/authStore";
+import { getHomeRouteForRole } from "@/modules/auth/components/ProtectRoute";
 import { useRouter } from "next/navigation";
 import { ROUTES } from "@/modules/shared/constants/routes";
+import { toast } from "sonner";
 
 export function LoginForm() {
   const router = useRouter();
   const form = useLoginForm();
+  const { isAuthenticated, user, token } = useAuthStore();
   const { loginAsync, isLoggingIn, loginError } = useAuthQuery();
 
   const {
     register,
     formState: { errors },
   } = form;
+
+  useEffect(() => {
+    if (isAuthenticated && token && user) {
+      router.replace(getHomeRouteForRole(user.role));
+    }
+  }, [isAuthenticated, token, user, router]);
 
   const handleLogin = useCallback(
     async (data: LoginSchema) => {
@@ -28,12 +39,8 @@ export function LoginForm() {
           email: data.email,
           password: data.password,
         });
-
-        if (response.user.role === 'driver') {
-          router.push(ROUTES.driver.orders);
-        } else {
-          router.push(ROUTES.dashboard.panel);
-        }
+        toast.success(`Bienvenido, ${response.user.name}`);
+        router.push(getHomeRouteForRole(response.user.role));
       } catch (error) {
         console.error("Login failed:", error);
       }
@@ -43,11 +50,11 @@ export function LoginForm() {
 
   return (
     <Form form={form} onSubmit={handleLogin}>
-      <FormField label="Email" htmlFor="email" error={errors.email?.message}>
+      <FormField label="Correo electrónico" htmlFor="email" error={errors.email?.message}>
         <Input
           id="email"
           type="email"
-          placeholder="Ingresa tu email"
+          placeholder="usuario@protrack.co"
           autoComplete="email"
           isInvalid={Boolean(errors.email)}
           {...register("email")}
@@ -55,7 +62,7 @@ export function LoginForm() {
       </FormField>
 
       <FormField
-        label="Password"
+        label="Contraseña"
         htmlFor="password"
         error={errors.password?.message}
       >
@@ -69,29 +76,27 @@ export function LoginForm() {
         />
       </FormField>
 
-      {/* Mostrar error de login */}
       {loginError && (
-        <div className="rounded-lg bg-red-50 p-3">
+        <div className="rounded-lg bg-red-50 border border-red-200 p-3">
           <p className="text-sm text-red-700">
-            {loginError instanceof Error
-              ? loginError.message
-              : 'Error al iniciar sesión. Verifica tus credenciales.'}
+            Credenciales inválidas. Verifica tu correo y contraseña.
           </p>
         </div>
       )}
 
-      <div className="text-right">
-        <button
-          type="button"
-          className="text-sm cursor-pointer font-medium text-blue-600 transition-colors hover:text-blue-500"
-        >
-          ¿Olvidaste tu contraseña?
-        </button>
-      </div>
-
       <Button type="submit" className="w-full" disabled={isLoggingIn}>
-        {isLoggingIn ? "Iniciando sesión..." : "Iniciar sesión"}
+        {isLoggingIn ? "Iniciando sesión..." : "Iniciar sesión en ProTrack"}
       </Button>
+
+      <div className="pt-4 border-t border-slate-200 text-center">
+        <p className="text-xs text-slate-500 mb-2">¿Esperas un paquete?</p>
+        <Link
+          href={ROUTES.client.tracking}
+          className="inline-flex items-center justify-center text-sm font-medium text-blue-600 hover:text-blue-700"
+        >
+          Rastrear mi paquete con número de guía →
+        </Link>
+      </div>
     </Form>
   );
 }

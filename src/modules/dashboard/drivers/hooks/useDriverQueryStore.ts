@@ -34,15 +34,15 @@ const fetchDriverById = async (id: number): Promise<DriverDetail> => {
 }
 
 const createDriverAPI = async (data: CreateDriverSchema): Promise<DriverListItem> => {
-    const payload: any = {
+    const payload: Record<string, unknown> = {
         name: data.name,
         last_name: data.lastName,
         email: data.email,
         phone_number: data.phoneNumber,
         num_licence: data.license,
-    }
+    };
 
-    const res = await driversRepository.create(payload);
+    const res = await driversRepository.create(payload as never);
     return (res as unknown) as DriverListItem;
 };
 
