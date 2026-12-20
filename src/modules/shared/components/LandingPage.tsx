@@ -7,6 +7,14 @@ export default function LandingPage() {
       <div className="w-full max-w-6xl rounded-[2rem] bg-white/95 shadow-[0_35px_120px_-50px_rgba(15,23,42,0.45)] backdrop-blur-xl overflow-hidden border border-slate-200">
         <div className="grid gap-8 lg:grid-cols-[1.25fr_0.95fr] p-8 lg:p-12 items-center">
           <div className="space-y-6">
+            <Image
+              src="/brand/protrack-signal-logo-horizontal-light.png"
+              alt="ProTrack Signal"
+              width={210}
+              height={79}
+              className="h-14 w-auto object-contain"
+              priority
+            />
             <span className="inline-flex items-center rounded-full bg-sky-100 px-4 py-2 text-sm font-semibold text-sky-700">
               Rastreos rápidos y claros
             </span>
@@ -37,11 +45,12 @@ export default function LandingPage() {
               <div className="h-14 w-14 rounded-full bg-sky-500/20" />
             </div>
             <Image
-              src="/globe.svg"
-              alt="Ilustración de seguimiento de envíos"
-              width={520}
-              height={520}
-              className="mx-auto max-h-[420px] object-contain"
+              src="/brand/protrack-signal-logo-vertical-light.png"
+              alt="ProTrack Signal"
+              width={320}
+              height={400}
+              className="mx-auto max-h-[340px] w-auto object-contain py-6"
+              priority
             />
             <div className="mt-6 rounded-3xl bg-white p-5 shadow-sm border border-slate-200">
               <p className="text-sm font-semibold text-slate-700">Tu envío, siempre visible</p>

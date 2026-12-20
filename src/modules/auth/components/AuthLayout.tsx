@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { ReactNode } from "react";
 import { cn } from "@/modules/shared/utils/cn";
 
@@ -18,13 +19,15 @@ export function AuthLayout({ children, brandName, heading, className }: AuthLayo
     >
       <div className="w-full max-w-md rounded-3xl bg-white p-10 shadow-sm ring-1 ring-slate-100 space-y-6">
         {brandName && (
-          <div className="flex items-center justify-center gap-2">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-sm font-black text-white">
-              PT
-            </span>
-            <span className="text-xl font-bold tracking-tight text-slate-900">
-              {brandName}
-            </span>
+          <div className="flex items-center justify-center">
+            <Image
+              src="/brand/protrack-signal-logo-horizontal-light.png"
+              alt={brandName}
+              width={200}
+              height={75}
+              className="h-14 w-auto object-contain"
+              priority
+            />
           </div>
         )}
         {heading}

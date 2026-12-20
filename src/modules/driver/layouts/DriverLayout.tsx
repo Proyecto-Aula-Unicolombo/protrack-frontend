@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { UniversalLayout } from "@/modules/shared/layouts/UniversalLayout";
 import { driverNavigation } from "../constants/navigation";
 import { ROUTES } from "@/modules/shared/constants/routes";
@@ -19,9 +20,14 @@ export function DriverLayout({ children }: DriverLayoutProps) {
             navigation={driverNavigation}
             title="ProTrack Conductor"
             logo={
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white font-bold">
-                    PT
-                </div>
+                <Image
+                    src="/brand/protrack-signal-isotipo-light.png"
+                    alt="ProTrack Conductor"
+                    width={36}
+                    height={40}
+                    className="h-9 w-auto object-contain"
+                    priority
+                />
             }
             userInfo={{
                 name: user ? `${user.name} ${user.last_name}` : "Conductor",

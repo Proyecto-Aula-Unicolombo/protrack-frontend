@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useOrderTracking } from "../hooks/useOrderTracking";
 import { HybridMap, type MapMarkerItem } from "@/modules/shared/components/HybridMap";
@@ -102,8 +103,15 @@ export function OrderTracking({ orderNumber }: OrderTrackingProps) {
         <div className="min-h-screen bg-slate-50">
             <header className="border-b border-slate-200 bg-white">
                 <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-                    <Link href={ROUTES.client.tracking} className="flex items-center gap-2">
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 font-bold text-white">PT</span>
+                    <Link href={ROUTES.client.tracking} className="flex items-center gap-2.5">
+                        <Image
+                            src="/brand/protrack-signal-isotipo-light.png"
+                            alt="ProTrack"
+                            width={34}
+                            height={38}
+                            className="h-9 w-auto object-contain"
+                            priority
+                        />
                         <span className="text-lg font-bold text-slate-900">ProTrack Rastreo</span>
                     </Link>
                     <div className="flex items-center gap-3">

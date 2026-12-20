@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Image from "next/image";
 import { UniversalLayout } from "@/modules/shared/layouts/UniversalLayout";
 import { useAuthStore } from "@/modules/auth/login/store/authStore";
 import { useAuthQuery } from "@/modules/auth/login/hooks/useAuthQuery";
@@ -34,9 +35,14 @@ export function DashboardLayoutClient({ children, navigation }: DashboardLayoutC
             navigation={navigation}
             title="ProTrack"
             logo={
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-lg font-bold text-white shadow-sm">
-                    PT
-                </div>
+                <Image
+                    src="/brand/protrack-signal-isotipo-light.png"
+                    alt="ProTrack"
+                    width={40}
+                    height={44}
+                    className="h-10 w-auto object-contain"
+                    priority
+                />
             }
             userInfo={{
                 name: user ? `${user.name} ${user.last_name}` : "Usuario",

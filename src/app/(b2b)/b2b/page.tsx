@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/apiClient";
@@ -44,10 +45,20 @@ export default function B2BSelfServicePortalPage() {
     return (
         <div className="mx-auto max-w-6xl p-6 space-y-8">
             <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-slate-900 p-6 text-white">
-                <div>
-                    <p className="text-xs uppercase tracking-widest text-blue-300">Portal de Autogestión B2B — ProTrack</p>
-                    <h1 className="mt-1 text-2xl font-bold">{profile?.name || "Empresa Remitente"}</h1>
-                    <p className="text-xs text-slate-300">{profile?.document} · {profile?.email}</p>
+                <div className="flex items-center gap-4">
+                    <Image
+                        src="/brand/protrack-signal-isotipo-dark-transparent.png"
+                        alt="ProTrack"
+                        width={44}
+                        height={48}
+                        className="h-11 w-auto shrink-0 object-contain"
+                        priority
+                    />
+                    <div>
+                        <p className="text-xs uppercase tracking-widest text-blue-300">Portal de Autogestión B2B — ProTrack</p>
+                        <h1 className="mt-1 text-2xl font-bold">{profile?.name || "Empresa Remitente"}</h1>
+                        <p className="text-xs text-slate-300">{profile?.document} · {profile?.email}</p>
+                    </div>
                 </div>
                 <div className="flex gap-3">
                     <button onClick={() => rotateOwnKey.mutate()} className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer">
