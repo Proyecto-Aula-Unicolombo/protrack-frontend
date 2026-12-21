@@ -1,9 +1,14 @@
 export const ROUTES = {
     auth: {
         login: "/",
+        register: "/registro",
+        forgotPassword: "/recuperar",
+        resetPassword: "/reset-password",
+        acceptInvitation: "/aceptar-invitacion",
     },
     dashboard: {
         panel: "/panel",
+        superadmin: "/superadmin",
         tracking: "/rastreo",
         packages: "/paquetes",
         orders: "/ordenes",
@@ -25,6 +30,7 @@ export const ROUTES = {
         senders: "/remitentes",
         operations: "/operaciones",
         settings: "/configuracion",
+        settingsCompany: "/configuracion/empresa",
         settingsUsers: "/configuracion/usuarios",
         settingsUsersCreate: "/configuracion/usuarios/crear",
         settingsUsersEdit: (id: string | number) => `/configuracion/usuarios/${id}/editar`,
@@ -42,6 +48,7 @@ export const ROUTES = {
         portal: "/b2b",
     },
     settings: {
+        company: "/configuracion/empresa",
         users: "/configuracion/usuarios",
         usersCreate: "/configuracion/usuarios/crear",
         usersEdit: (id: string | number) => `/configuracion/usuarios/${id}/editar`,

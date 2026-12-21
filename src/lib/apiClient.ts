@@ -14,9 +14,13 @@ export const api = axios.create({
 
 api.interceptors.request.use(
     (config) => {
-        const token = useAuthStore.getState().token;
+        const { token, user, activeTenantId } = useAuthStore.getState();
         if (token) {
             config.headers.Authorization = `Bearer ${token}`;
+        }
+        // Only superadmin can switch tenant context via X-Tenant-ID header
+        if (user?.role === 'superadmin' && activeTenantId && activeTenantId > 0) {
+            config.headers['X-Tenant-ID'] = String(activeTenantId);
         }
         return config;
     },
@@ -26,14 +30,14 @@ api.interceptors.request.use(
 let refreshPromise: Promise<string | null> | null = null;
 
 async function tryRefreshToken(): Promise<string | null> {
-    const { refreshToken, user, setAuth } = useAuthStore.getState();
+    const { refreshToken, user, tenant, setAuth } = useAuthStore.getState();
     if (!refreshToken || !user) return null;
     try {
         const res = await axios.post(`${API_BASE_URL}/auth/refresh`, {
             refresh_token: refreshToken,
         });
         if (res.data?.token) {
-            setAuth(res.data.token, user, res.data.refresh_token ?? refreshToken);
+            setAuth(res.data.token, user, res.data.refresh_token ?? refreshToken, tenant);
             return res.data.token as string;
         }
     } catch {
@@ -80,7 +84,7 @@ export function resolveMediaUrl(url?: string | null): string | null {
     ) {
         return trimmed;
     }
-    if (trimmed.startsWith('/uploads/')) {
+    if (trimmed.startsWith('/uploads/') || trimmed.startsWith('/api/v1/media/')) {
         return `${API_ORIGIN}${trimmed}`;
     }
     return `data:image/jpeg;base64,${trimmed}`;

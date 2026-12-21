@@ -1,16 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/apiClient";
+import { useAuthStore } from "@/modules/auth/login/store/authStore";
 import { PageHeader } from "@/modules/dashboard/components/PageHeader";
 import { HybridMap } from "@/modules/shared/components/HybridMap";
+import { ROUTES } from "@/modules/shared/constants/routes";
 import { toast } from "sonner";
 
 type TabKey = "routing" | "notifications" | "tenants" | "audit";
 
 export default function OperacionesAvanzadasPage() {
     const qc = useQueryClient();
+    const { user } = useAuthStore();
+    const isSuperAdmin = user?.role === "superadmin";
     const [tab, setTab] = useState<TabKey>("routing");
 
     // VRP Optimizer state
@@ -36,7 +41,7 @@ export default function OperacionesAvanzadasPage() {
     const { data: tenants = [] } = useQuery({
         queryKey: ["tenants"],
         queryFn: async () => (await api.get("/tenants")).data?.data || [],
-        enabled: tab === "tenants",
+        enabled: tab === "tenants" && isSuperAdmin,
     });
 
     const { data: auditLogs = [] } = useQuery({
@@ -98,8 +103,8 @@ export default function OperacionesAvanzadasPage() {
                     [
                         ["routing", "Optimizador VRP & ETA (H2)"],
                         ["notifications", "Omnicanalidad (H3)"],
-                        ["tenants", "SaaS Multi-Tenant (H4)"],
-                        ["audit", "Auditoría 12 Meses (RN-35)"],
+                        ...(isSuperAdmin ? ([["tenants", "SaaS Multi-Tenant (H4)"]] as [TabKey, string][]) : []),
+                        ...(isSuperAdmin || user?.role === "admin" ? ([["audit", "Auditoría 12 Meses (RN-35)"]] as [TabKey, string][]) : []),
                     ] as [TabKey, string][]
                 ).map(([key, label]) => (
                     <button
@@ -193,9 +198,14 @@ export default function OperacionesAvanzadasPage() {
                 </div>
             )}
 
-            {tab === "tenants" && (
+            {tab === "tenants" && isSuperAdmin && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-                    <h3 className="font-bold text-slate-900">Operadores Logísticos SaaS (Multi-Tenant)</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-bold text-slate-900">Operadores Logísticos SaaS (Multi-Tenant)</h3>
+                        <Link href={ROUTES.dashboard.superadmin} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white">
+                            Abrir Consola Completa SuperAdmin →
+                        </Link>
+                    </div>
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                         <input className="rounded-lg border px-3 py-2 text-sm" placeholder="Nombre del Operador *" value={tenantForm.name} onChange={(e) => setTenantForm({ ...tenantForm, name: e.target.value })} />
                         <input className="rounded-lg border px-3 py-2 text-sm" placeholder="Slug único (ej. caribe-express) *" value={tenantForm.slug} onChange={(e) => setTenantForm({ ...tenantForm, slug: e.target.value })} />

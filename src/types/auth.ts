@@ -1,14 +1,34 @@
 export type UserRole = 'superadmin' | 'admin' | 'coord' | 'driver' | 'sender';
 
+export interface TenantInfo {
+    id: number;
+    name: string;
+    slug: string;
+    plan: string;
+    logo_url?: string;
+    primary_color?: string;
+    secondary_color?: string;
+    currency?: string;
+    timezone?: string;
+    tax_rate?: number;
+    default_lat?: number;
+    default_lng?: number;
+    package_prefix?: string;
+    is_active: boolean;
+    features?: Record<string, boolean>;
+}
+
 export interface LoginRequest {
     email: string;
     password: string;
+    tenant_slug?: string;
 }
 
 export interface LoginResponse {
     token: string;
     refresh_token?: string;
     user: User;
+    tenant?: TenantInfo;
 }
 
 export interface User {
@@ -26,5 +46,7 @@ export interface AuthState {
     token: string | null;
     refreshToken: string | null;
     user: User | null;
+    tenant: TenantInfo | null;
+    activeTenantId: number | null; // Used ONLY by superadmin to inspect a single tenant; null = Global View
     isAuthenticated: boolean;
 }

@@ -5,21 +5,21 @@ import { api } from '@/lib/apiClient';
 import type { LoginRequest } from '@/types/auth';
 
 export function useAuthQuery() {
-    const { setAuth, clearAuth } = useAuthStore();
+    const { setAuth, clearAuth, refreshToken } = useAuthStore();
     const queryClient = useQueryClient();
 
     const loginMutation = useMutation({
         mutationFn: (credentials: LoginRequest) => authRepository.login(credentials),
         onSuccess: (data) => {
-            setAuth(data.token, data.user, data.refresh_token ?? null);
+            setAuth(data.token, data.user, data.refresh_token ?? null, data.tenant ?? null);
         },
     });
 
     const logout = async () => {
         try {
-            await api.post('/auth/logout');
+            await api.post('/auth/logout', { refresh_token: refreshToken ?? undefined });
         } catch {
-            // Best-effort cookie clear on server
+            // Best-effort revocation & cookie clear on server
         }
         clearAuth();
         queryClient.clear();
