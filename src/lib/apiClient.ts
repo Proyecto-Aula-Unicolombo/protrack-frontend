@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/modules/auth/login/store/authStore';
 import axios from 'axios';
+import { toast } from 'sonner';
 
 export const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
@@ -67,6 +68,17 @@ api.interceptors.response.use(
             clearAuth();
             if (typeof window !== 'undefined' && window.location.pathname !== '/') {
                 window.location.href = '/';
+            }
+        } else if (typeof window !== 'undefined' && error.response) {
+            const status = error.response.status;
+            const data = error.response.data as { error?: string; message?: string; required_plan?: string } | undefined;
+            if (status === 402 && (data?.error === 'quota_exceeded' || data?.error === 'storage_quota_exceeded')) {
+                toast.error(data.message || 'Límite de tu plan alcanzado. Actualiza tu suscripción en Configuración → Empresa.');
+            } else if (status === 403 && data?.error === 'feature_disabled') {
+                const reqPlan = data.required_plan ? ` (plan ${data.required_plan.toUpperCase()} o superior)` : '';
+                toast.error(data.message || `Función no disponible en tu plan actual${reqPlan}.`);
+            } else if (status === 403 && data?.error === 'tenant_suspended') {
+                toast.error(data.message || 'La empresa se encuentra suspendida. Verifica el estado de tu suscripción.');
             }
         }
         return Promise.reject(error);

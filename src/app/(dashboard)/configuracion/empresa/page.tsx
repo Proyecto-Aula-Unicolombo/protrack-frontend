@@ -6,17 +6,75 @@ import { toast } from "sonner";
 import { api } from "@/lib/apiClient";
 import { ProtectedRoute } from "@/modules/auth/components/ProtectRoute";
 import { PageHeader } from "@/modules/dashboard/components/PageHeader";
+import { useAuthStore } from "@/modules/auth/login/store/authStore";
 
 type Tab = "branding" | "integrations" | "invitations" | "billing";
 
+interface PlanItem {
+    code: string;
+    name: string;
+    description: string;
+    monthly_price_cop: number;
+    annual_price_cop: number;
+    monthly_package_limit: number;
+    max_drivers: number;
+    storage_limit_mb: number;
+    features?: Record<string, boolean>;
+}
+
+interface SaasInvoiceItem {
+    id: number;
+    invoice_number: string;
+    plan_code: string;
+    billing_cycle: string;
+    total_amount: number;
+    currency: string;
+    status: string;
+    checkout_url: string;
+    paid_at?: string;
+    created_at: string;
+}
+
+const FEATURE_LABELS: Record<string, string> = {
+    vrp_routing: "Optimización VRP",
+    omnichannel: "WhatsApp / SMS / Push",
+    ecommerce: "Shopify / Woo / VTEX",
+    b2b_portal: "Portal B2B",
+    audit_export: "Auditoría y Exportaciones",
+    custom_domain: "Dominio Propio",
+};
+
+function QuotaBar({ label, used, limit, unit }: { label: string; used: number; limit: number; unit?: string }) {
+    const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+    const barColor = pct >= 90 ? "bg-rose-600" : pct >= 70 ? "bg-amber-500" : "bg-blue-600";
+    return (
+        <div className="space-y-1.5">
+            <div className="flex justify-between text-xs">
+                <span className="font-semibold text-slate-700">{label}</span>
+                <span className="text-slate-600">
+                    {used.toLocaleString("es-CO")} / {limit > 0 ? limit.toLocaleString("es-CO") : "Ilimitado"} {unit || ""}
+                </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${limit > 0 ? pct : 10}%` }} />
+            </div>
+        </div>
+    );
+}
+
 function EmpresaSettingsContent() {
     const qc = useQueryClient();
+    const { user } = useAuthStore();
+    const isSuperAdmin = user?.role === "superadmin";
+
     const [tab, setTab] = useState<Tab>("branding");
+    const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
     const [settings, setSettings] = useState({
         name: "",
         logo_url: "",
         primary_color: "#0B5FFF",
         secondary_color: "#0F172A",
+        custom_domain: "",
         support_email: "",
         support_phone: "",
         coordinator_email: "",
@@ -53,7 +111,7 @@ function EmpresaSettingsContent() {
         enabled: tab === "billing",
     });
 
-    const { data: plans = [] } = useQuery({
+    const { data: plans = [] } = useQuery<PlanItem[]>({
         queryKey: ["public-plans"],
         queryFn: async () => (await api.get("/public/plans")).data?.data || [],
         enabled: tab === "billing",
@@ -66,6 +124,7 @@ function EmpresaSettingsContent() {
                 logo_url: tenantData.logo_url || "",
                 primary_color: tenantData.primary_color || "#0B5FFF",
                 secondary_color: tenantData.secondary_color || "#0F172A",
+                custom_domain: tenantData.custom_domain || "",
                 support_email: tenantData.support_email || "",
                 support_phone: tenantData.support_phone || "",
                 coordinator_email: tenantData.coordinator_email || "",
@@ -79,8 +138,19 @@ function EmpresaSettingsContent() {
         }
     }, [tenantData]);
 
+    const canCustomDomain = isSuperAdmin || Boolean(tenantData?.features?.custom_domain);
+
     const saveSettings = useMutation({
-        mutationFn: async () => (await api.put("/tenant/settings", { ...settings, tax_rate: Number(settings.tax_rate) })).data,
+        mutationFn: async () => {
+            const payload: Record<string, unknown> = {
+                ...settings,
+                tax_rate: Number(settings.tax_rate),
+            };
+            if (!canCustomDomain) {
+                delete payload.custom_domain;
+            }
+            return (await api.put("/tenant/settings", payload)).data;
+        },
         onSuccess: () => {
             toast.success("Configuración guardada");
             qc.invalidateQueries({ queryKey: ["own-tenant-settings"] });
@@ -118,13 +188,33 @@ function EmpresaSettingsContent() {
 
     const changePlan = useMutation({
         mutationFn: async (plan_code: string) =>
-            (await api.post("/tenant/subscription/change-plan", { plan_code, billing_cycle: "monthly" })).data,
+            (await api.post("/tenant/subscription/change-plan", { plan_code, billing_cycle: billingCycle })).data,
         onSuccess: (res) => {
             toast.success(`Solicitud creada: factura ${res.invoice_number}`);
             qc.invalidateQueries({ queryKey: ["tenant-subscription"] });
             qc.invalidateQueries({ queryKey: ["own-tenant-settings"] });
         },
         onError: () => toast.error("Error cambiando de plan"),
+    });
+
+    const cancelSub = useMutation({
+        mutationFn: async () => (await api.post("/tenant/subscription/cancel")).data,
+        onSuccess: () => {
+            toast.success("La suscripción se cancelará al finalizar el periodo actual");
+            qc.invalidateQueries({ queryKey: ["tenant-subscription"] });
+            qc.invalidateQueries({ queryKey: ["auth-me"] });
+        },
+        onError: () => toast.error("No se pudo programar la cancelación"),
+    });
+
+    const reactivateSub = useMutation({
+        mutationFn: async () => (await api.post("/tenant/subscription/reactivate")).data,
+        onSuccess: () => {
+            toast.success("Renovación automática reactivada");
+            qc.invalidateQueries({ queryKey: ["tenant-subscription"] });
+            qc.invalidateQueries({ queryKey: ["auth-me"] });
+        },
+        onError: () => toast.error("No se pudo reactivar la renovación"),
     });
 
     const exportOwn = async () => {
@@ -141,6 +231,10 @@ function EmpresaSettingsContent() {
             toast.error("Error exportando datos");
         }
     };
+
+    const invoices: SaasInvoiceItem[] = subscription?.invoices || [];
+    const featuresMap: Record<string, boolean> = tenantData?.features || {};
+    const usage = tenantData?.usage || { month_packages: 0, active_drivers: 0, used_storage_mb: 0 };
 
     return (
         <div className="space-y-6">
@@ -209,6 +303,19 @@ function EmpresaSettingsContent() {
                             <span className="text-xs font-semibold text-slate-600">Zona horaria</span>
                             <input className="w-full rounded-lg border px-3 py-2" value={settings.timezone} onChange={(e) => setSettings({ ...settings, timezone: e.target.value })} />
                         </label>
+                        <label className="space-y-1 md:col-span-2">
+                            <span className="text-xs font-semibold text-slate-600">
+                                Dominio propio (CNAME){" "}
+                                {!canCustomDomain && <span className="text-amber-700 font-normal">· Requiere plan ENTERPRISE</span>}
+                            </span>
+                            <input
+                                className="w-full rounded-lg border px-3 py-2 disabled:bg-slate-100 disabled:text-slate-400"
+                                placeholder="rastreo.tuempresa.com"
+                                disabled={!canCustomDomain}
+                                value={settings.custom_domain}
+                                onChange={(e) => setSettings({ ...settings, custom_domain: e.target.value })}
+                            />
+                        </label>
                     </div>
                     <button onClick={() => saveSettings.mutate()} className="rounded-xl bg-blue-600 px-5 py-2.5 text-xs font-semibold text-white cursor-pointer">
                         Guardar configuración
@@ -273,33 +380,192 @@ function EmpresaSettingsContent() {
             )}
 
             {tab === "billing" && (
-                <div className="space-y-4">
+                <div className="space-y-6">
                     {subscription && (
-                        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-sm">
-                            <p className="font-bold text-blue-900">Plan actual: <span className="uppercase">{subscription.plan_code}</span> ({subscription.status})</p>
-                            <p className="text-xs text-blue-800 mt-1">
-                                Vigencia hasta: {new Date(subscription.current_period_end).toLocaleDateString("es-CO")} · Valor: ${Number(subscription.price_cop || 0).toLocaleString("es-CO")} COP/{subscription.billing_cycle}
-                            </p>
+                        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 flex flex-wrap items-center justify-between gap-4">
+                            <div className="text-sm">
+                                <p className="font-bold text-blue-900">
+                                    Plan actual: <span className="uppercase">{subscription.plan_code}</span>{" "}
+                                    <span className="ml-2 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold uppercase text-blue-800 border border-blue-200">
+                                        {subscription.status}
+                                    </span>
+                                </p>
+                                <p className="text-xs text-blue-800 mt-1">
+                                    Vigencia hasta: {new Date(subscription.current_period_end).toLocaleDateString("es-CO")} · Valor: ${Number(subscription.price_cop || 0).toLocaleString("es-CO")} COP/{subscription.billing_cycle}
+                                </p>
+                                {subscription.cancel_at_period_end && (
+                                    <p className="text-xs font-semibold text-amber-800 mt-1">
+                                        Cancelación programada al finalizar el periodo actual.
+                                    </p>
+                                )}
+                            </div>
+                            <div className="flex gap-2">
+                                {tenantData?.id !== 1 && !subscription.cancel_at_period_end && (
+                                    <button
+                                        onClick={() => cancelSub.mutate()}
+                                        disabled={cancelSub.isPending}
+                                        className="rounded-lg border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 cursor-pointer disabled:opacity-50"
+                                    >
+                                        Cancelar suscripción
+                                    </button>
+                                )}
+                                {subscription.cancel_at_period_end && (
+                                    <button
+                                        onClick={() => reactivateSub.mutate()}
+                                        disabled={reactivateSub.isPending}
+                                        className="rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                                    >
+                                        Reactivar renovación
+                                    </button>
+                                )}
+                            </div>
                         </div>
                     )}
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                        {plans.map((p: { code: string; name: string; description: string; monthly_price_cop: number; monthly_package_limit: number; max_drivers: number }) => (
-                            <div key={p.code} className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-4">
-                                <div>
-                                    <h4 className="font-bold text-slate-900">{p.name}</h4>
-                                    <p className="text-xs text-slate-500 mt-1">{p.description}</p>
-                                    <p className="text-xl font-bold text-slate-900 mt-3">${Number(p.monthly_price_cop).toLocaleString("es-CO")} <span className="text-xs font-normal text-slate-500">COP/mes</span></p>
-                                    <p className="text-xs text-slate-600 mt-2">{p.monthly_package_limit} guías/mes · {p.max_drivers} conductores</p>
-                                </div>
-                                <button
-                                    onClick={() => changePlan.mutate(p.code)}
-                                    disabled={subscription?.plan_code === p.code}
-                                    className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer"
-                                >
-                                    {subscription?.plan_code === p.code ? "Plan actual" : "Cambiar a " + p.name}
-                                </button>
+
+                    {/* Quota usage bars + active feature badges */}
+                    {tenantData && (
+                        <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
+                            <h3 className="text-sm font-bold text-slate-900">Uso de cuotas y módulos incluidos</h3>
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                                <QuotaBar
+                                    label="Guías este mes"
+                                    used={Number(usage.month_packages || 0)}
+                                    limit={Number(tenantData.monthly_package_limit || 0)}
+                                />
+                                <QuotaBar
+                                    label="Conductores activos"
+                                    used={Number(usage.active_drivers || 0)}
+                                    limit={Number(tenantData.max_drivers || 0)}
+                                />
+                                <QuotaBar
+                                    label="Almacenamiento"
+                                    used={Number(Number(usage.used_storage_mb || 0).toFixed(2))}
+                                    limit={Number(tenantData.storage_limit_mb || 0)}
+                                    unit="MB"
+                                />
                             </div>
-                        ))}
+                            <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                                {Object.entries(FEATURE_LABELS).map(([key, label]) => {
+                                    const enabled = featuresMap[key] !== false;
+                                    return (
+                                        <span
+                                            key={key}
+                                            className={`rounded-full px-3 py-1 text-xs font-semibold border ${
+                                                enabled
+                                                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                                    : "bg-slate-50 border-slate-200 text-slate-400 line-through"
+                                            }`}
+                                        >
+                                            {enabled ? "✓ " : "✕ "}
+                                            {label}
+                                        </span>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Billing cycle toggle */}
+                    <div className="flex items-center justify-between flex-wrap gap-3">
+                        <h3 className="text-sm font-bold text-slate-900">Planes disponibles</h3>
+                        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold">
+                            <button
+                                onClick={() => setBillingCycle("monthly")}
+                                className={`rounded-lg px-3 py-1.5 cursor-pointer ${billingCycle === "monthly" ? "bg-slate-900 text-white" : "text-slate-600"}`}
+                            >
+                                Mensual
+                            </button>
+                            <button
+                                onClick={() => setBillingCycle("annual")}
+                                className={`rounded-lg px-3 py-1.5 cursor-pointer ${billingCycle === "annual" ? "bg-blue-600 text-white" : "text-slate-600"}`}
+                            >
+                                Anual (2 meses gratis)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        {plans.map((p) => {
+                            const price = billingCycle === "annual" ? p.annual_price_cop : p.monthly_price_cop;
+                            const suffix = billingCycle === "annual" ? "COP/año" : "COP/mes";
+                            const isCurrent = subscription?.plan_code === p.code && subscription?.billing_cycle === billingCycle;
+                            return (
+                                <div key={p.code} className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-4">
+                                    <div>
+                                        <h4 className="font-bold text-slate-900">{p.name}</h4>
+                                        <p className="text-xs text-slate-500 mt-1">{p.description}</p>
+                                        <p className="text-xl font-bold text-slate-900 mt-3">
+                                            ${Number(price).toLocaleString("es-CO")}{" "}
+                                            <span className="text-xs font-normal text-slate-500">{suffix}</span>
+                                        </p>
+                                        <p className="text-xs text-slate-600 mt-2">
+                                            {p.monthly_package_limit.toLocaleString("es-CO")} guías/mes · {p.max_drivers} conductores · {(p.storage_limit_mb / 1024).toFixed(0)} GB
+                                        </p>
+                                    </div>
+                                    <button
+                                        onClick={() => changePlan.mutate(p.code)}
+                                        disabled={isCurrent || changePlan.isPending}
+                                        className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer"
+                                    >
+                                        {isCurrent ? "Plan y ciclo actual" : `Cambiar a ${p.name}`}
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* SaaS Invoices table */}
+                    <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-3">
+                        <h3 className="text-sm font-bold text-slate-900">Historial de facturas SaaS</h3>
+                        {invoices.length === 0 ? (
+                            <p className="text-xs text-slate-500">Aún no se han generado facturas SaaS para esta empresa.</p>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs">
+                                    <thead className="border-b border-slate-200 text-slate-500">
+                                        <tr>
+                                            <th className="py-2 pr-3">Factura</th>
+                                            <th className="py-2 pr-3">Plan</th>
+                                            <th className="py-2 pr-3">Ciclo</th>
+                                            <th className="py-2 pr-3">Total</th>
+                                            <th className="py-2 pr-3">Estado</th>
+                                            <th className="py-2 text-right">Acción</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                        {invoices.map((inv) => (
+                                            <tr key={inv.id}>
+                                                <td className="py-2.5 pr-3 font-mono font-semibold text-slate-800">{inv.invoice_number}</td>
+                                                <td className="py-2.5 pr-3 uppercase">{inv.plan_code}</td>
+                                                <td className="py-2.5 pr-3">{inv.billing_cycle === "annual" ? "Anual" : "Mensual"}</td>
+                                                <td className="py-2.5 pr-3 font-semibold">${Number(inv.total_amount).toLocaleString("es-CO")} {inv.currency}</td>
+                                                <td className="py-2.5 pr-3">
+                                                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${inv.status === "paid" ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                                                        {inv.status === "paid" ? "Pagada" : inv.status}
+                                                    </span>
+                                                </td>
+                                                <td className="py-2.5 text-right">
+                                                    {inv.status !== "paid" && inv.checkout_url ? (
+                                                        <a
+                                                            href={inv.checkout_url}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="inline-block rounded-lg bg-blue-600 px-3 py-1 text-[11px] font-semibold text-white"
+                                                        >
+                                                            Pagar
+                                                        </a>
+                                                    ) : (
+                                                        <span className="text-slate-400">
+                                                            {inv.paid_at ? new Date(inv.paid_at).toLocaleDateString("es-CO") : "—"}
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}

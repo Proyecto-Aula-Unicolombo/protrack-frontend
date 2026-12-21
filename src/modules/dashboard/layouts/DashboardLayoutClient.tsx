@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RiShieldKeyholeLine } from "react-icons/ri";
 import { UniversalLayout } from "@/modules/shared/layouts/UniversalLayout";
@@ -10,7 +11,7 @@ import { useAuthQuery } from "@/modules/auth/login/hooks/useAuthQuery";
 import { api } from "@/lib/apiClient";
 import { ROUTES } from "@/modules/shared/constants/routes";
 import type { NavigationItem } from "@/modules/shared/components/UniversalSidebar";
-import type { UserRole } from "@/types/auth";
+import type { TenantInfo, UserRole } from "@/types/auth";
 
 type NavigationGroups = {
     primary: NavigationItem[];
@@ -30,11 +31,30 @@ const roleLabels: Record<UserRole, string> = {
     sender: "Empresa B2B",
 };
 
+function daysUntil(isoDate?: string | null): number | null {
+    if (!isoDate) return null;
+    const ms = new Date(isoDate).getTime() - Date.now();
+    return Math.max(0, Math.ceil(ms / (1000 * 60 * 60 * 24)));
+}
+
 export function DashboardLayoutClient({ children, navigation }: DashboardLayoutClientProps) {
-    const { user, tenant, activeTenantId, setActiveTenantId } = useAuthStore();
+    const { user, tenant, activeTenantId, setActiveTenantId, setTenant, isAuthenticated } = useAuthStore();
     const { logout } = useAuthQuery();
     const qc = useQueryClient();
     const isSuperAdmin = user?.role === "superadmin";
+
+    const { data: meData } = useQuery({
+        queryKey: ["auth-me"],
+        queryFn: async () => (await api.get("/auth/me")).data as { tenant?: TenantInfo },
+        enabled: isAuthenticated,
+        staleTime: 60_000,
+    });
+
+    useEffect(() => {
+        if (meData?.tenant) {
+            setTenant(meData.tenant);
+        }
+    }, [meData, setTenant]);
 
     const { data: tenantsList = [] } = useQuery({
         queryKey: ["superadmin-tenants-switcher"],
@@ -67,16 +87,23 @@ export function DashboardLayoutClient({ children, navigation }: DashboardLayoutC
         qc.invalidateQueries();
     };
 
+    const activeTenant = meData?.tenant ?? tenant;
+    const subStatus = activeTenant?.subscription_status;
+    const showTrialBanner = !isSuperAdmin && subStatus === "trialing";
+    const showPastDueBanner = !isSuperAdmin && (subStatus === "past_due" || subStatus === "suspended");
+    const showCancelBanner = !isSuperAdmin && subStatus === "active" && activeTenant?.cancel_at_period_end;
+    const trialDaysLeft = daysUntil(activeTenant?.trial_ends_at ?? activeTenant?.current_period_end);
+
     return (
         <UniversalLayout
             navigation={filteredNavigation}
-            title={tenant?.name || "ProTrack"}
+            title={activeTenant?.name || "ProTrack"}
             logo={
-                tenant?.logo_url ? (
+                activeTenant?.logo_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                        src={tenant.logo_url}
-                        alt={tenant.name}
+                        src={activeTenant.logo_url}
+                        alt={activeTenant.name}
                         className="h-10 w-10 rounded-lg object-contain"
                     />
                 ) : (
@@ -119,6 +146,60 @@ export function DashboardLayoutClient({ children, navigation }: DashboardLayoutC
                     </select>
                 </div>
             )}
+
+            {showPastDueBanner && (
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs text-rose-900">
+                    <span className="font-semibold">
+                        {subStatus === "suspended"
+                            ? "Tu suscripción está suspendida. Regulariza el pago para reactivar el servicio."
+                            : "Tu prueba o factura está vencida (periodo de gracia de 3 días). Regulariza tu plan para evitar suspensión."}
+                    </span>
+                    {user?.role === "admin" && (
+                        <Link
+                            href="/configuracion/empresa"
+                            className="rounded-lg bg-rose-700 px-3 py-1.5 font-semibold text-white"
+                        >
+                            Ir a Facturación
+                        </Link>
+                    )}
+                </div>
+            )}
+
+            {showTrialBanner && (
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+                    <span>
+                        <strong>Periodo de prueba ({activeTenant?.plan?.toUpperCase()}):</strong>{" "}
+                        {trialDaysLeft !== null
+                            ? `Te quedan ${trialDaysLeft} día${trialDaysLeft === 1 ? "" : "s"} de prueba gratuita.`
+                            : "Prueba activa."}
+                    </span>
+                    {user?.role === "admin" && (
+                        <Link
+                            href="/configuracion/empresa"
+                            className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white"
+                        >
+                            Activar plan
+                        </Link>
+                    )}
+                </div>
+            )}
+
+            {showCancelBanner && (
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-300 bg-slate-100 px-4 py-2.5 text-xs text-slate-800">
+                    <span>
+                        Tu suscripción tiene <strong>cancelación programada</strong> al final del periodo actual.
+                    </span>
+                    {user?.role === "admin" && (
+                        <Link
+                            href="/configuracion/empresa"
+                            className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white"
+                        >
+                            Gestionar suscripción
+                        </Link>
+                    )}
+                </div>
+            )}
+
             {children}
         </UniversalLayout>
     );

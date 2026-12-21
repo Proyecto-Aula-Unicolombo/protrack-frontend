@@ -14,6 +14,11 @@ export interface TenantInfo {
     default_lat?: number;
     default_lng?: number;
     package_prefix?: string;
+    custom_domain?: string;
+    trial_ends_at?: string | null;
+    subscription_status?: string;
+    current_period_end?: string | null;
+    cancel_at_period_end?: boolean;
     is_active: boolean;
     features?: Record<string, boolean>;
 }
