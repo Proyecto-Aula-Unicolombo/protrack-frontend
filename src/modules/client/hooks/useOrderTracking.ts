@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { API_BASE_URL } from '@/lib/apiClient';
 import { useWebSocket, type WebSocketMessage } from '@/modules/shared/hooks/useWebSocket';
 
@@ -58,7 +58,7 @@ export function useOrderTracking(numPackage: string) {
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    const fetchTracking = useCallback(async () => {
+    const fetchTracking = useCallback(async (reconnect = false) => {
         if (!numPackage) {
             setError('Número de guía inválido');
             setIsLoading(false);
@@ -78,7 +78,16 @@ export function useOrderTracking(numPackage: string) {
             if (!json?.data) {
                 throw new Error('Respuesta de seguimiento inválida');
             }
-            setData(json.data as PublicTrackingData);
+            const snapshot = json.data as PublicTrackingData;
+            setData(previous => {
+                if (!reconnect || !previous || previous.order_id !== snapshot.order_id) return snapshot;
+                const next = { ...snapshot, ws_token: previous.ws_token };
+                if (previous.current_location && (!next.current_location || Date.parse(previous.current_location.timestamp) > Date.parse(next.current_location.timestamp))) {
+                    next.current_location = previous.current_location;
+                    next.tracking_history = previous.tracking_history;
+                }
+                return next;
+            });
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Error desconocido');
             setData(null);
@@ -96,6 +105,7 @@ export function useOrderTracking(numPackage: string) {
             const p = msg.payload as { order_id: number; latitude: number; longitude: number; timestamp: string; speed_kmh?: number };
             setData((prev) => {
                 if (!prev || prev.order_id !== p.order_id) return prev;
+                if (prev.current_location && Date.parse(prev.current_location.timestamp) >= Date.parse(p.timestamp)) return prev;
                 const pt: TrackingPoint = {
                     latitude: p.latitude,
                     longitude: p.longitude,
@@ -113,7 +123,13 @@ export function useOrderTracking(numPackage: string) {
         }
     }, [fetchTracking]);
 
+    const disconnected = useRef(false);
     const { isConnected } = useWebSocket({
+        onDisconnect: () => { disconnected.current = true; },
+        onConnect: () => {
+            if (disconnected.current) void fetchTracking(true);
+            disconnected.current = false;
+        },
         token: data?.ws_token || null,
         orderIds: data?.order_id ? [data.order_id] : undefined,
         enabled: Boolean(data?.ws_token && data?.order_id && data?.status !== 'entregado' && data?.status !== 'cancelado'),
@@ -125,6 +141,6 @@ export function useOrderTracking(numPackage: string) {
         isLoading,
         error,
         isLiveConnected: isConnected,
-        refetch: fetchTracking,
+        refetch: () => fetchTracking(),
     };
 }

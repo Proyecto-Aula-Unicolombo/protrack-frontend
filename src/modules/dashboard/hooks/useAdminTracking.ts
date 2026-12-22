@@ -6,6 +6,7 @@ import { useAuthStore } from '@/modules/auth/login/store/authStore';
 import { useWebSocket, type WebSocketMessage } from '@/modules/shared/hooks/useWebSocket';
 
 export interface ActiveDriver {
+    deviceOnline?: boolean;
     orderId: number;
     driverId: number;
     driverName: string;
@@ -39,6 +40,7 @@ export interface OrderETAData {
 
 export function useAdminTracking() {
     const token = useAuthStore((s) => s.token);
+    const [waitingForGPS, setWaitingForGPS] = useState<number[]>([]);
     const [activeDrivers, setActiveDrivers] = useState<Map<number, ActiveDriver>>(new Map());
     const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
     const [routeHistory, setRouteHistory] = useState<TrackHistoryPoint[]>([]);
@@ -49,16 +51,21 @@ export function useAdminTracking() {
 
     const fetchActiveOrders = useCallback(async () => {
         try {
-            setIsLoading(true);
+
             setError(null);
             const res = await api.get('/admin/tracking/active-orders');
             const orders = res.data?.data || [];
 
+            const waiting: number[] = [];
             const nextMap = new Map<number, ActiveDriver>();
             for (const o of orders) {
-                if (!o.last_location) continue;
+                if (!o.last_location) {
+                    if (o.device_online) waiting.push(o.order_id);
+                    continue;
+                }
                 nextMap.set(o.order_id, {
                     orderId: o.order_id,
+                    deviceOnline: o.device_online,
                     driverId: o.driver_id || 0,
                     driverName: o.driver_name || `Conductor #${o.driver_id || 0}`,
                     vehiclePlate: o.vehicle_plate,
@@ -74,7 +81,15 @@ export function useAdminTracking() {
                     deliveredPackages: o.delivered_packages,
                 });
             }
-            setActiveDrivers(nextMap);
+            setWaitingForGPS(waiting);
+            setActiveDrivers(previous => {
+                for (const [id, entry] of nextMap) {
+                    const current = previous.get(id);
+                    if (current && current.driverId === entry.driverId && Date.parse(current.timestamp) > Date.parse(entry.timestamp))
+                        nextMap.set(id, { ...current, deviceOnline: entry.deviceOnline });
+                }
+                return nextMap;
+            });
         } catch {
             setError('No se pudieron cargar las órdenes activas');
         } finally {
@@ -139,11 +154,14 @@ export function useAdminTracking() {
         };
         if (!p.order_id) return;
 
+        setWaitingForGPS(prev => prev.filter(id => id !== p.order_id));
         setActiveDrivers((prev) => {
             const next = new Map(prev);
             const existing = prev.get(p.order_id);
+            if (existing && Date.parse(existing.timestamp) >= Date.parse(p.timestamp)) return prev;
             next.set(p.order_id, {
                 orderId: p.order_id,
+                deviceOnline: existing?.deviceOnline,
                 driverId: p.driver_id ?? existing?.driverId ?? 0,
                 driverName: p.driver_name || existing?.driverName || `Orden #${p.order_id}`,
                 vehiclePlate: existing?.vehiclePlate,
@@ -159,7 +177,7 @@ export function useAdminTracking() {
         });
 
         setRouteHistory((prev) => {
-            if (selectedOrderId !== p.order_id) return prev;
+            if (selectedOrderId !== p.order_id || (prev[0] && Date.parse(prev[0].timestamp) >= Date.parse(p.timestamp))) return prev;
             return [{ latitude: p.latitude, longitude: p.longitude, timestamp: p.timestamp }, ...prev];
         });
     }, [selectedOrderId]);
@@ -170,7 +188,14 @@ export function useAdminTracking() {
         onMessage: handleWebSocketMessage,
     });
 
+    useEffect(() => {
+        if (isConnected) void fetchActiveOrders();
+        const timer = window.setInterval(fetchActiveOrders, 60000);
+        return () => window.clearInterval(timer);
+    }, [isConnected, fetchActiveOrders]);
+
     return {
+        waitingForGPS,
         activeDrivers: Array.from(activeDrivers.values()),
         selectedOrderId,
         setSelectedOrderId,

@@ -8,6 +8,7 @@ import { FiRefreshCw, FiNavigation, FiTruck, FiClock, FiMapPin } from 'react-ico
 export function RealTimeTracking() {
     const {
         activeDrivers,
+        waitingForGPS,
         selectedOrderId,
         setSelectedOrderId,
         routeHistory,
@@ -91,9 +92,14 @@ export function RealTimeTracking() {
                     <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
                         Conductores Activos ({activeDrivers.length})
                     </h2>
+                    {waitingForGPS.map(id => (
+                        <div key={id} className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+                            Orden #{id} · Dispositivo conectado, esperando la primera ubicación
+                        </div>
+                    ))}
                     {isLoading ? (
                         <div className="h-32 animate-pulse rounded-xl bg-slate-200" />
-                    ) : activeDrivers.length === 0 ? (
+                    ) : activeDrivers.length === 0 && waitingForGPS.length === 0 ? (
                         <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-500">
                             No hay conductores transmitiendo ubicación en este momento.
                         </div>
@@ -122,7 +128,7 @@ export function RealTimeTracking() {
                                     {d.speedKmh ? ` · ${d.speedKmh.toFixed(0)} km/h` : ''}
                                 </p>
                                 <p className="mt-0.5 text-[11px] text-slate-400">
-                                    Último ping: {new Date(d.timestamp).toLocaleTimeString('es-CO')}
+                                     {Date.now() - Date.parse(d.timestamp) > 90000 ? (d.deviceOnline ? 'Conectado sin GPS · ' : 'Sin señal · ') : 'GPS activo · '}{new Date(d.timestamp).toLocaleTimeString('es-CO')}
                                 </p>
                             </button>
                         ))
