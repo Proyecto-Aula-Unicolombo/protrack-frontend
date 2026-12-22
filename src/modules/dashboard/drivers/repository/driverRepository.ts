@@ -10,6 +10,19 @@ export interface DriverListParams {
 }
 
 
+const normalizeDriver = (d: Record<string, unknown>) => ({
+  ID: Number(d.ID ?? d.id ?? 0),
+  Name: String(d.Name ?? d.name ?? ''),
+  LastName: String(d.LastName ?? d.last_name ?? ''),
+  Email: String(d.Email ?? d.email ?? ''),
+  PhoneNumber: String(d.PhoneNumber ?? d.phone_number ?? ''),
+  NumLicence: String(d.NumLicence ?? d.num_licence ?? d.License ?? d.license ?? ''),
+  License: String(d.License ?? d.num_licence ?? d.NumLicence ?? d.license ?? ''),
+  NumOrder: d.NumOrder !== undefined ? Number(d.NumOrder) : d.num_order !== undefined ? Number(d.num_order) : undefined,
+  IsActive: Boolean(d.IsActive ?? d.is_active ?? true),
+  OrderStatus: (d.OrderStatus ?? d.order_status) as string | undefined,
+});
+
 export const driversRepository = {
   list: async (params?: DriverListParams): Promise<DriverListAPIResponse> => {
     const queryParams = new URLSearchParams({
@@ -22,17 +35,22 @@ export const driversRepository = {
     }
 
     const res = await api.get(`/drivers/?${queryParams.toString()}`);
-    return res.data;
+    const data = res.data || {};
+    const items = Array.isArray(data.items)
+      ? data.items.map((d: Record<string, unknown>) => normalizeDriver(d))
+      : [];
+    return { ...data, items };
   },
 
   listUnassigned: async (): Promise<DriverUnassignedAPIResponse[]> => {
     const res = await api.get('/drivers/unassigned');
-    return res.data;
+    const rows = Array.isArray(res.data) ? res.data : [];
+    return rows.map((d: Record<string, unknown>) => normalizeDriver(d));
   },
 
   get: async (id: string): Promise<Driver> => {
     const res = await api.get(`/drivers/${id}`);
-    return res.data;
+    return (res.data ? normalizeDriver(res.data) : res.data) as unknown as Driver;
   },
   create: async (payload: CreateDriverDTO): Promise<Driver> => {
     const res = await api.post('/drivers', payload);
