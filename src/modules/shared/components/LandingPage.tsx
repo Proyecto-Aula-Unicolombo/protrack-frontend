@@ -1,4 +1,4 @@
-﻿import Image from "next/image";
+import Image from "next/image";
 import Link from "next/link";
 
 export default function LandingPage() {
@@ -60,6 +60,28 @@ export default function LandingPage() {
             </div>
           </div>
         </div>
+        <footer className="border-t border-slate-200 bg-slate-50/80 px-8 py-4 lg:px-12 flex flex-col gap-2 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+          <span>
+            © {new Date().getFullYear()} ProTrack ·{" "}
+            <a
+              href="mailto:contacto@zekrost.com"
+              className="hover:text-blue-600 transition-colors"
+            >
+              contacto@zekrost.com
+            </a>
+          </span>
+          <nav aria-label="Enlaces legales" className="flex flex-wrap items-center gap-4">
+            <Link href="/privacidad" className="hover:text-blue-600 transition-colors">
+              Privacidad
+            </Link>
+            <Link href="/terminos" className="hover:text-blue-600 transition-colors">
+              Términos
+            </Link>
+            <Link href="/soporte" className="hover:text-blue-600 transition-colors">
+              Soporte
+            </Link>
+          </nav>
+        </footer>
       </div>
     </div>
   );
