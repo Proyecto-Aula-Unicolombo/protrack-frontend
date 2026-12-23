@@ -150,13 +150,28 @@ export default function OperacionesAvanzadasPage() {
                             </div>
                             <div className="lg:col-span-7">
                                 <HybridMap
-                                    height="340px"
-                                    markers={optResult.ordered_waypoints.map((w, i) => ({
-                                        id: i,
-                                        position: { lat: w.latitude, lng: w.longitude },
-                                        title: `#${i + 1} ${w.label}`,
-                                        color: i === 0 ? "green" : "blue",
-                                    }))}
+                                    height="360px"
+                                    fitKey={`vrp-${optResult.total_distance_km}-${optResult.ordered_waypoints.length}`}
+                                    snappedSource="osrm_route"
+                                    markers={[
+                                        {
+                                            id: "vrp-origin",
+                                            position: { lat: 10.3525, lng: -75.5021 },
+                                            kind: "origin",
+                                            title: "Centro Distribución Mamonal",
+                                            subtitle: "Punto de salida",
+                                            color: "slate",
+                                        },
+                                        ...optResult.ordered_waypoints.map((w, i) => ({
+                                            id: `wp-${i}`,
+                                            position: { lat: w.latitude, lng: w.longitude },
+                                            kind: "waypoint" as const,
+                                            label: String(i + 1),
+                                            title: `Parada #${i + 1} — ${w.label}`,
+                                            badge: w.priority ? w.priority.toUpperCase() : "NORMAL",
+                                            color: w.priority === "urgente" ? ("red" as const) : ("blue" as const),
+                                        })),
+                                    ]}
                                     routePath={optResult.polyline.map(([lat, lng]) => ({ lat, lng }))}
                                 />
                             </div>

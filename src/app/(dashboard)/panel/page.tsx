@@ -81,8 +81,12 @@ export default function PanelPage() {
                         lat: o.last_location!.latitude,
                         lng: o.last_location!.longitude,
                     },
+                    kind: "vehicle",
+                    pulse: true,
+                    label: o.vehicle_plate || `#${o.order_id}`,
                     title: `Orden #${o.order_id} — ${o.driver_name || "Conductor"}`,
-                    subtitle: `${o.status} · Placa ${o.vehicle_plate || "N/A"}`,
+                    subtitle: `Placa ${o.vehicle_plate || "N/A"}`,
+                    badge: o.status,
                     color: o.status === "incidente" ? "red" : "blue",
                 })),
         [activeOrders]
@@ -232,11 +236,11 @@ export default function PanelPage() {
                                 <div>
                                     <h3 className="text-base font-semibold text-slate-900">Mapa Operativo de Flota en Vivo</h3>
                                     <p className="text-xs text-slate-500">
-                                        {activeOrders.length} orden(es) activas monitoreadas en tiempo real (OpenStreetMap / Google Maps)
+                                        {activeOrders.length} orden(es) activas monitoreadas en tiempo real (MapLibre vectorial)
                                     </p>
                                 </div>
                             </div>
-                            <HybridMap height="260px" markers={markers} />
+                            <HybridMap height="280px" markers={markers} fitKey="panel-fleet" showStyleSwitcher={false} />
                         </div>
                     </div>
                 </>

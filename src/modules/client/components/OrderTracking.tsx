@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useOrderTracking } from "../hooks/useOrderTracking";
 import { HybridMap, type MapMarkerItem } from "@/modules/shared/components/HybridMap";
+import { useRouteGeometry } from "@/modules/shared/hooks/useRouteGeometry";
 import { resolveMediaUrl } from "@/lib/apiClient";
 import { ROUTES } from "@/modules/shared/constants/routes";
 
@@ -24,43 +25,83 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
 export function OrderTracking({ orderNumber }: OrderTrackingProps) {
     const { tracking, isLoading, error, isLiveConnected, refetch } = useOrderTracking(orderNumber);
 
+    const livePoint = useMemo(
+        () =>
+            tracking?.current_location
+                ? {
+                      lat: tracking.current_location.latitude,
+                      lng: tracking.current_location.longitude,
+                  }
+                : null,
+        [tracking?.current_location?.latitude, tracking?.current_location?.longitude]
+    );
+
+    const routeGeom = useRouteGeometry({
+        mode: "public",
+        numPackage: tracking?.num_package ?? null,
+        livePoint,
+        enabled: Boolean(tracking?.num_package),
+        pollIntervalMs: 30000,
+    });
+
     const markers: MapMarkerItem[] = useMemo(() => {
         if (!tracking) return [];
         const list: MapMarkerItem[] = [];
-        if (tracking.origin_coords) {
+        const originPos = tracking.origin_coords
+            ? { lat: tracking.origin_coords.latitude, lng: tracking.origin_coords.longitude }
+            : routeGeom.origin;
+        if (originPos) {
             list.push({
                 id: "origin",
-                position: { lat: tracking.origin_coords.latitude, lng: tracking.origin_coords.longitude },
+                position: originPos,
+                kind: "origin",
                 title: "Origen",
                 subtitle: tracking.origin,
                 color: "slate",
             });
         }
-        if (tracking.destination_coords) {
+        const destPos = tracking.destination_coords
+            ? { lat: tracking.destination_coords.latitude, lng: tracking.destination_coords.longitude }
+            : routeGeom.destination;
+        if (destPos) {
             list.push({
                 id: "dest",
-                position: { lat: tracking.destination_coords.latitude, lng: tracking.destination_coords.longitude },
+                position: destPos,
+                kind: "destination",
                 title: "Destino",
                 subtitle: tracking.destination,
+                badge:
+                    routeGeom.geometry && routeGeom.geometry.remaining_km > 0 && tracking.status !== "entregado"
+                        ? `${routeGeom.geometry.remaining_km} km · ~${routeGeom.geometry.eta_minutes} min`
+                        : undefined,
                 color: "green",
             });
         }
         if (tracking.current_location) {
             list.push({
                 id: "driver-live",
-                position: {
+                position: routeGeom.snappedPosition ?? {
                     lat: tracking.current_location.latitude,
                     lng: tracking.current_location.longitude,
                 },
+                kind: "vehicle",
+                heading: routeGeom.bearing || undefined,
+                pulse: tracking.status === "en camino" || tracking.status === "incidente",
                 title: "Ubicación actual del envío",
                 subtitle: new Date(tracking.current_location.timestamp).toLocaleTimeString("es-CO"),
+                badge:
+                    tracking.current_location.speed_kmh && tracking.current_location.speed_kmh > 1
+                        ? `${tracking.current_location.speed_kmh.toFixed(0)} km/h`
+                        : tracking.status === "en camino"
+                        ? "En camino"
+                        : undefined,
                 color: "blue",
             });
         }
         return list;
-    }, [tracking]);
+    }, [tracking, routeGeom.origin, routeGeom.destination, routeGeom.snappedPosition, routeGeom.bearing, routeGeom.geometry]);
 
-    const routePath = useMemo(() => {
+    const rawRoutePath = useMemo(() => {
         if (!tracking?.tracking_history?.length) return [];
         return [...tracking.tracking_history]
             .reverse()
@@ -212,16 +253,31 @@ export function OrderTracking({ orderNumber }: OrderTrackingProps) {
                 {/* Right Column: Single Live Hybrid Map */}
                 <div className="lg:col-span-7">
                     <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                             <h2 className="text-sm font-bold text-slate-900">Mapa de Trayectoria en Tiempo Real</h2>
-                            <span className="text-xs text-slate-500">
-                                {tracking.tracking_history.length} punto(s) GPS · Datos protegidos Ley 1581
-                            </span>
+                            <div className="flex items-center gap-2">
+                                {routeGeom.geometry && routeGeom.geometry.remaining_km > 0 && tracking.status !== "entregado" && (
+                                    <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800">
+                                        {routeGeom.geometry.remaining_km} km · ~{routeGeom.geometry.eta_minutes} min
+                                    </span>
+                                )}
+                                <span className="text-xs text-slate-500">
+                                    {tracking.tracking_history.length} punto(s) GPS · Datos protegidos Ley 1581
+                                </span>
+                            </div>
                         </div>
                         <HybridMap
-                            height="520px"
+                            height="540px"
                             markers={markers}
-                            routePath={routePath}
+                            traveledPath={routeGeom.traveledPath}
+                            remainingPath={routeGeom.remainingPath}
+                            routePath={
+                                routeGeom.traveledPath.length < 2 && routeGeom.remainingPath.length < 2
+                                    ? rawRoutePath
+                                    : undefined
+                            }
+                            snappedSource={routeGeom.geometry?.source}
+                            fitKey={tracking.num_package}
                             center={
                                 tracking.current_location
                                     ? { lat: tracking.current_location.latitude, lng: tracking.current_location.longitude }
